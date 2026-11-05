@@ -2,14 +2,19 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { localeFromRequest } from './i18n/locale';
 import { shellMessages } from './i18n/messages/shell';
 import { environmentStatus } from './lib/installation/readiness';
+import { refreshClientSession, refreshesClientSession } from './lib/session-token';
 import { PATH_HEADER } from '@/lib/navigation';
 
 /**
  * PT sayfalarına istenen yolu iletir: oturum yoksa `requirePt` girişe `?next=` ile yollar ve
  * girişten sonra oraya dönülür (`src/lib/navigation.ts`, `safeReturnPath`). Kimlik denetimi
  * burada değil, sayfalarda (`src/lib/guards.ts`).
+ *
+ * Danışan sayfalarının GET'inde kayan oturumu yeniler (`refreshClientSession`, SPEC §5): Server Component çerez
+ * yazamaz, proxy yazar. Yalnız imza ve yaş denetlenir (GitHub'a gidilmez); yetki yine sayfalarda, kayıtla.
+ * Yenileme düşerse sayfa yine açılır.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (environmentStatus(process.env) !== 'ready' && !path.startsWith('/install') && !path.startsWith('/api/install')) {
     if (path.startsWith('/api/')) {
@@ -19,7 +24,21 @@ export function proxy(request: NextRequest) {
   }
   const headers = new Headers(request.headers);
   headers.set(PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
-  return NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
+  const secret = process.env.AUTH_SECRET;
+  if (secret && refreshesClientSession(request.method, path)) {
+    await refreshClientSession({
+      cookies: {
+        get: (name) => request.cookies.get(name)?.value,
+        set: (name, value, options) => {
+          response.cookies.set(name, value, options);
+        },
+      },
+      env: { secret, secureCookies: process.env.NODE_ENV === 'production' },
+      now: () => new Date(),
+    }).catch(() => false);
+  }
+  return response;
 }
 
 export const config = {

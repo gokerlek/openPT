@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { decodeJwt, SignJWT } from 'jose';
 import { deleteClient, issueInvite, redeemInvite, revokeAccess, updateClient } from './clients-core.ts';
 import {
   APP_REPO,
@@ -17,6 +18,7 @@ import { GithubError } from './github/errors.ts';
 import { LOGIN_CODE_MAX_PER_HOUR, LOGIN_CODE_MIN_INTERVAL_SECONDS, LOGIN_CODE_TTL_SECONDS, type LoginCode } from './pt-login.ts';
 import {
   CLIENT_COOKIE,
+  CLIENT_SESSION_DAYS,
   consumeOtp,
   createSession,
   endSession,
@@ -26,6 +28,9 @@ import {
   readAnySession,
   readClientSession,
   readPtSession,
+  refreshClientSession,
+  refreshesClientSession,
+  SESSION_DAYS,
   startOtpChallenge,
 } from './session-core.ts';
 
@@ -311,6 +316,145 @@ describe('oturumlar', () => {
     assert.equal(browser.values.get(CLIENT_COOKIE), legacy.values.get(CLIENT_COOKIE));
     assert.equal((await readPtSession(store))?.role, 'pt');
     assert.equal((await readClientSession(store))?.clientId, client.id);
+  });
+});
+
+describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)', () => {
+  const DAY = 24 * 60 * 60;
+  const key = new TextEncoder().encode(TEST_ENV.secret);
+  /** Elle imzalanmış yük (bozuk ya da başka amaçlı çerez denemeleri için). */
+  const signed = (payload: Record<string, unknown>, clock: ReturnType<typeof fakeClock>, secret = key) => {
+    const at = Math.floor(clock.now().getTime() / 1000);
+    return new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(at).setExpirationTime(at + 30 * DAY).sign(secret);
+  };
+
+  test('danışan çerezi 400 gün, PT çerezi 30 gün (PT değişmez)', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const browser = fakeBrowser();
+    const store = sessionStore(gh, clock, browser);
+    await createSession(store, { role: 'client', clientId: 'c_abc12345', accessVersion: 1 });
+    await createSession(store, { role: 'pt', via: 'github', subject: 'gokerlek' });
+    assert.equal(CLIENT_SESSION_DAYS, 400);
+    assert.equal(SESSION_DAYS, 30);
+    assert.equal(browser.sets.find((cookie) => cookie.name === CLIENT_COOKIE)?.options.maxAge, 400 * DAY);
+    assert.equal(browser.sets.find((cookie) => cookie.name === PT_COOKIE)?.options.maxAge, 30 * DAY);
+  });
+
+  test('bir günden eski oturum aynı kimlik ve kuşakla yeniden imzalanır; süre baştan başlar', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const browser = fakeBrowser();
+    const store = () => sessionStore(gh, clock, browser);
+    await createSession(store(), { role: 'client', clientId: 'c_abc12345', accessVersion: 3 });
+    const first = browser.values.get(CLIENT_COOKIE);
+
+    clock.advance(DAY - 60);
+    assert.equal(await refreshClientSession(store()), false, 'bir günden yeni: dokunulmaz');
+    assert.equal(browser.sets.length, 1);
+
+    clock.advance(120);
+    assert.equal(await refreshClientSession(store()), true);
+    assert.equal(browser.sets.length, 2);
+    const renewed = browser.sets.at(-1);
+    assert.equal(renewed?.name, CLIENT_COOKIE);
+    assert.notEqual(renewed?.value, first);
+    assert.deepEqual(renewed?.options, { httpOnly: true, sameSite: 'lax', secure: true, path: '/', maxAge: 400 * DAY });
+    assert.deepEqual(await readClientSession(store()), { role: 'client', clientId: 'c_abc12345', accessVersion: 3 });
+    assert.equal(await refreshClientSession(store()), false, 'yeni yazılan çerez bir gün daha yenilenmez');
+
+    // İlk çerezin 400 günü dolsa da kullanılan oturum açık kalır.
+    clock.advance(399 * DAY);
+    assert.equal((await readClientSession(store()))?.clientId, 'c_abc12345');
+  });
+
+  test('400 gün hiç açılmazsa oturum biter; süresi dolmuş çerez yenilenmez', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const browser = fakeBrowser();
+    const store = () => sessionStore(gh, clock, browser);
+    await createSession(store(), { role: 'client', clientId: 'c_abc12345', accessVersion: 1 });
+    clock.advance(400 * DAY + 1);
+    assert.equal(await readClientSession(store()), null);
+    assert.equal(await refreshClientSession(store()), false);
+    assert.equal(browser.sets.length, 1);
+  });
+
+  test('imzası, rolü ya da alanları geçersiz çerez yenilenmez', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const other = new TextEncoder().encode('baska-bir-sir-0123456789abcdef');
+    const cookies = [
+      'bozuk',
+      await signed({ role: 'client', clientId: 'c_abc12345', accessVersion: 1 }, clock, other),
+      await signed({ role: 'pt', via: 'github', subject: 'gokerlek' }, clock),
+      await signed({ role: 'client', clientId: 'c_abc12345' }, clock),
+      await signed({ role: 'client', accessVersion: 1 }, clock),
+      await signed({ clientId: 'c_abc12345', accessVersion: 1 }, clock),
+    ];
+    clock.advance(2 * DAY);
+    for (const [index, value] of cookies.entries()) {
+      const browser = fakeBrowser({ [CLIENT_COOKIE]: value });
+      assert.equal(await refreshClientSession(sessionStore(gh, clock, browser)), false, String(index));
+      assert.equal(browser.sets.length, 0, String(index));
+    }
+  });
+
+  test('yeniden imzalanan oturum yalnız oturumun alanlarını taşır (çerezdeki fazlalık kopyalanmaz)', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const browser = fakeBrowser({
+      [CLIENT_COOKIE]: await signed({ role: 'client', clientId: 'c_abc12345', accessVersion: 2, extra: 'x' }, clock),
+    });
+    clock.advance(2 * DAY);
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, browser)), true);
+    const payload = decodeJwt(browser.values.get(CLIENT_COOKIE) ?? '');
+    assert.deepEqual(
+      Object.keys(payload).sort(),
+      ['accessVersion', 'clientId', 'exp', 'iat', 'role'],
+    );
+  });
+
+  test('PT oturumu kaymaz ve dokunulmaz', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const browser = fakeBrowser();
+    await createSession(sessionStore(gh, clock, browser), { role: 'pt', via: 'github', subject: 'gokerlek' });
+    clock.advance(2 * DAY);
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, browser)), false);
+    assert.equal(browser.sets.length, 1);
+    clock.advance(29 * DAY);
+    assert.equal(await readPtSession(sessionStore(gh, clock, browser)), null, 'PT oturumu 30 günde biter');
+  });
+
+  test('yenileme kuşak denetimini atlamaz: erişimi kapatılmış oturum yenilense de açmaz', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const clients = clientStore(gh, clock);
+    const client = seedClient(gh, clock);
+    const browser = fakeBrowser();
+    await createSession(sessionStore(gh, clock, browser), { role: 'client', clientId: client.id, accessVersion: 1 });
+    await revokeAccess(clients.store, client.id);
+    clock.advance(2 * DAY);
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, browser)), true);
+    assert.equal((await readClientSession(sessionStore(gh, clock, browser)))?.accessVersion, 1, 'kuşak aynı kaldı');
+    assert.equal(await readAnySession(sessionStore(gh, clock, browser)), null);
+  });
+
+  test('yalnız danışan sayfalarının GET isteklerinde (oturum yazan uçlarla çakışmaz)', () => {
+    for (const path of ['/me', '/me/ayarlar', '/me/gecmis/s_1', '/me/antrenman']) assert.equal(refreshesClientSession('GET', path), true, path);
+    for (const [method, path] of [
+      ['POST', '/me'],
+      ['HEAD', '/me'],
+      ['GET', '/meals'],
+      ['GET', '/api/me/water'],
+      ['GET', '/giris'],
+      ['GET', '/join'],
+      ['POST', '/api/auth/logout'],
+      ['GET', '/dashboard'],
+    ] as const) {
+      assert.equal(refreshesClientSession(method, path), false, `${method} ${path}`);
+    }
   });
 });
 

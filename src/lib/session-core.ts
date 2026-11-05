@@ -1,5 +1,4 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { jwtVerify, SignJWT } from 'jose';
 import * as v from 'valibot';
 import { clientSessionValid } from './client-status.ts';
 import { GithubError, writeToFreshRepo } from './github/errors.ts';
@@ -15,6 +14,25 @@ import {
   type PtSession,
 } from './pt-login.ts';
 import type { Client } from './schemas/client.ts';
+import {
+  CLIENT_COOKIE,
+  CLIENT_REFRESH_SECONDS,
+  CLIENT_SESSION_DAYS,
+  clientSessionOf,
+  cookieOptions,
+  OTP_COOKIE,
+  PT_COOKIE,
+  refreshClientSession,
+  refreshesClientSession,
+  SESSION_DAYS,
+  sessionSeconds,
+  signToken as sign,
+  verifyToken as verify,
+  type ClientSession,
+  type CookieJar,
+  type CookieOptions,
+  type RefreshStore,
+} from './session-token.ts';
 
 /**
  * Oturumlar ve yedek girişin kodu (SPEC §5) — saf çekirdek. Çerezler, ortam, zaman ve GitHub dışarıdan
@@ -28,41 +46,20 @@ import type { Client } from './schemas/client.ts';
  */
 
 export type { PtSession };
-export type ClientSession = {
-  role: 'client';
-  clientId: string;
-  /**
-   * Danışan kaydındaki `access.version` ile eşleşmezse oturum geçersizdir (PT erişimi
-   * kapattı); bu kontrol kaydı okuyan `sessionClient` içinde yapılır.
-   */
-  accessVersion: number;
-  /**
-   * Oturum kare kodla açıldıysa kodun kullanıldığı an (`/api/join`). Şifre belirleme izni buna
-   * bağlı (`canSetPassword`): şifreyle açılan oturumda yok, o oturum şifre değiştiremez.
-   */
-  joinedAt?: string;
+export type { ClientSession, CookieJar, CookieOptions, RefreshStore };
+export {
+  CLIENT_COOKIE,
+  CLIENT_REFRESH_SECONDS,
+  CLIENT_SESSION_DAYS,
+  OTP_COOKIE,
+  PT_COOKIE,
+  refreshClientSession,
+  refreshesClientSession,
+  SESSION_DAYS,
 };
 
 /** Danışan oturumunda yetki her zaman buradan okunur, adresteki kimlikten değil (SPEC §5). */
 export type Session = PtSession | ClientSession;
-
-/**
- * PT ve danışan AYRI çerezde: aynı tarayıcıda (ör. PT bir sekmede danışan olarak denerken)
- * biri ötekinin oturumunu ezmez. PT'nin çerez adı eskisiyle aynı, açık oturumlar düşmesin.
- */
-export const PT_COOKIE = 'pc_oturum';
-export const CLIENT_COOKIE = 'pc_danisan';
-export const OTP_COOKIE = 'pc_kod';
-export const SESSION_DAYS = 30;
-
-export type CookieOptions = { httpOnly: true; sameSite: 'lax'; secure: boolean; path: '/'; maxAge: number };
-
-/** İsteğin çerezleri (Next: `cookies()`). */
-export type CookieJar = {
-  get(name: string): string | undefined;
-  set(name: string, value: string, options: CookieOptions): void;
-  delete(name: string): void;
-};
 
 export type AuthEnv = {
   /** `AUTH_SECRET`: çerezleri imzalar, kodun ve adresin özetinin anahtarı. */
@@ -115,14 +112,8 @@ export type SessionStore = {
   loginCode: LoginCodeStore;
 };
 
-type Clock = Pick<SessionStore, 'env' | 'now'>;
-
-function signingKey(env: AuthEnv): Uint8Array {
-  return new TextEncoder().encode(env.secret);
-}
-
 /** Kod isteyen tarayıcının çerezinde adres açık durmaz: anahtarlı özeti. */
-function emailDigest(env: AuthEnv, email: string): string {
+function emailDigest(env: Pick<AuthEnv, 'secret'>, email: string): string {
   return createHash('sha256').update(`${env.secret}:${email}`).digest('hex');
 }
 
@@ -130,24 +121,6 @@ function equal(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
-}
-
-async function sign(store: Clock, payload: Record<string, unknown>, seconds: number): Promise<string> {
-  const issuedAt = Math.floor(store.now().getTime() / 1000);
-  return new SignJWT(payload)
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + seconds)
-    .sign(signingKey(store.env));
-}
-
-async function verify<T>(store: Clock, token: string): Promise<T | null> {
-  try {
-    const { payload } = await jwtVerify(token, signingKey(store.env), { currentDate: store.now() });
-    return payload as T;
-  } catch {
-    return null;
-  }
 }
 
 // ---- oturum ----------------------------------------------------------------
@@ -158,13 +131,9 @@ function cookieOf(role: Session['role']): string {
   return role === 'pt' ? PT_COOKIE : CLIENT_COOKIE;
 }
 
-function cookieOptions(env: AuthEnv, seconds: number): CookieOptions {
-  return { httpOnly: true, sameSite: 'lax', secure: env.secureCookies, path: '/', maxAge: seconds };
-}
-
 /** Oturumu kendi rolünün çerezine yazar; diğer rolün oturumuna dokunmaz. */
 export async function createSession(store: CookieStore, session: Session): Promise<void> {
-  const seconds = SESSION_DAYS * 24 * 60 * 60;
+  const seconds = sessionSeconds(session.role);
   if (session.role === 'pt' && !store.cookies.get(CLIENT_COOKIE)) {
     // Ayırmadan önce danışan oturumu PT çerezinde tutuluyordu. PT girerken o eski danışan
     // oturumu kendi çerezine taşınır; yoksa aynı tarayıcıdaki danışan sekmesi bir kez düşerdi.
@@ -200,19 +169,8 @@ export async function readPtSession(store: CookieStore): Promise<PtSession | nul
  */
 export async function readClientSession(store: CookieStore): Promise<ClientSession | null> {
   for (const name of [CLIENT_COOKIE, PT_COOKIE]) {
-    const payload = await payloadOf(store, name);
-    if (
-      payload?.role === 'client' &&
-      typeof payload.clientId === 'string' &&
-      typeof payload.accessVersion === 'number'
-    ) {
-      return {
-        role: 'client',
-        clientId: payload.clientId,
-        accessVersion: payload.accessVersion,
-        ...(typeof payload.joinedAt === 'string' ? { joinedAt: payload.joinedAt } : {}),
-      };
-    }
+    const session = clientSessionOf(await payloadOf(store, name));
+    if (session) return session;
   }
   return null;
 }
