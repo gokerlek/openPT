@@ -10,9 +10,24 @@ import * as v from 'valibot';
  * kullanması ve kuşağı. Anahtar da nonce da hiçbir yere (dosya, önbellek, günlük) yazılmaz: nonce doğrulamadan hemen
  * sonra özete çevrilir (`readHandoffToken`). Liste sınırlıdır: süresi geçmiş ve eski kuşaktaki kayıtlar her yazmada budanır (o
  * anahtarlar zaten açmaz); yine de dolarsa yeni anahtar açmaz (kayıt atılıp eski anahtar yeniden açılamasın).
+ *
+ * Aynı dosya danışanın son çıkış anını da tutar (`notBefore`): o andan önce üretilmiş anahtar açmaz, çıkış ana ekran
+ * uygulamasının henüz kullanılmamış anahtarını da kapatır. "Erişimi kapat" bunu kuşakla yapar.
+ *
+ * İki süre: manifest'in açılış adresindeki anahtar (kullanıcı görmez) 7 gün; ekranda görünen "Safari'de / Chrome'da aç"
+ * bağlantısındaki 15 dk.
  */
 
+/** Manifest anahtarı (ana ekran uygulamasının açılış adresi; görünmez). */
 export const HANDOFF_TTL_DAYS = 7;
+/** Ekranda görünen bağlantının anahtarı (başka tarayıcıda aç; yalnız açma bağlantısında, kopyalanan adreste yok). */
+export const HANDOFF_LINK_TTL_MINUTES = 15;
+export type HandoffUse = 'manifest' | 'link';
+
+export function handoffSeconds(use: HandoffUse): number {
+  return use === 'link' ? HANDOFF_LINK_TTL_MINUTES * 60 : HANDOFF_TTL_DAYS * 24 * 60 * 60;
+}
+
 /** `handoff.json`'daki canlı (süresi geçmemiş, güncel kuşakta) kayıtların üst sınırı. */
 export const HANDOFF_MAX_USED = 50;
 /** Rastgele 16 baytın base64url hâli (anahtarın içinde). */
@@ -24,7 +39,7 @@ const HANDOFF_TOKEN_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const HANDOFF_TOKEN_MAX_LENGTH = 512;
 
 /** İmzası, amacı, süresi ve kimliği doğrulanmış anahtarın içi (`readHandoffToken`); nonce yerine özeti. */
-export type Handoff = { clientId: string; accessVersion: number; digest: string; expiresAt: string };
+export type Handoff = { clientId: string; accessVersion: number; digest: string; issuedAt: string; expiresAt: string };
 
 export function isHandoffToken(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.length <= HANDOFF_TOKEN_MAX_LENGTH && HANDOFF_TOKEN_PATTERN.test(value);
@@ -32,6 +47,8 @@ export function isHandoffToken(value: string | null | undefined): value is strin
 
 /** `client-<id>/handoff.json`. */
 export const handoffLogSchema = v.object({
+  /** Danışanın son çıkışı: bundan önce üretilmiş anahtar açmaz. */
+  notBefore: v.optional(v.pipe(v.string(), v.isoTimestamp())),
   used: v.array(
     v.object({
       digest: v.pipe(v.string(), v.regex(HANDOFF_DIGEST_PATTERN)),
@@ -54,23 +71,36 @@ export function parseHandoffLog(stored: { content: unknown; sha: string } | null
   return parsed.success ? { log: parsed.output, sha: stored.sha } : null;
 }
 
-/** Önbellekteki listeyle ön karar: bu anahtar (nonce özeti) daha önce kullanılmış mı. */
-export function handoffUsed(log: HandoffLog, digest: string): boolean {
-  return log.used.some((entry) => entry.digest === digest);
+/**
+ * Anahtarı listeyle reddetmenin sebebi ya da null: daha önce kullanıldı (`used`) ya da danışanın son çıkışından önce
+ * üretildi (`signedOut`). Önbellekteki listeyle ön karar için de (GitHub'a gitmeden).
+ */
+export function handoffRejection(log: HandoffLog, handoff: Pick<Handoff, 'digest' | 'issuedAt'>): 'used' | 'signedOut' | null {
+  if (log.notBefore && Date.parse(handoff.issuedAt) < Date.parse(log.notBefore)) return 'signedOut';
+  return log.used.some((entry) => entry.digest === handoff.digest) ? 'used' : null;
+}
+
+/** Çıkış: bu andan önce üretilmiş anahtarlar açmaz. An yalnız ileri gider (eski sekmeden gelen çıkış geri almaz). */
+export function signOutHandoffs(log: HandoffLog, at: Date): HandoffLog {
+  if (log.notBefore && Date.parse(log.notBefore) >= at.getTime()) return log;
+  return { ...log, notBefore: at.toISOString() };
 }
 
 /**
- * Anahtarı kullanılmış sayar: listede varsa `used`; yoksa süresi geçmiş ve `currentVersion`'dan eski kuşaktaki kayıtlar
- * budanır, liste yine doluysa `full`, değilse anahtarın eklendiği liste (çağıran `sha` kilidiyle yazar).
+ * Anahtarı kullanılmış sayar: kullanılmışsa `used`, son çıkıştan önce üretildiyse `signedOut`; değilse süresi geçmiş ve
+ * `currentVersion`'dan eski kuşaktaki kayıtlar budanır, liste yine doluysa `full`, değilse anahtarın eklendiği liste
+ * (çıkış anı korunur; çağıran `sha` kilidiyle yazar).
  */
 export function spendHandoff(
   log: HandoffLog,
   handoff: Handoff,
   currentVersion: number,
   now: Date,
-): { ok: true; log: HandoffLog } | { ok: false; reason: 'used' | 'full' } {
-  if (handoffUsed(log, handoff.digest)) return { ok: false, reason: 'used' };
+): { ok: true; log: HandoffLog } | { ok: false; reason: 'used' | 'signedOut' | 'full' } {
+  const rejected = handoffRejection(log, handoff);
+  if (rejected) return { ok: false, reason: rejected };
   const live = log.used.filter((entry) => Date.parse(entry.expiresAt) > now.getTime() && entry.accessVersion >= currentVersion);
   if (live.length >= HANDOFF_MAX_USED) return { ok: false, reason: 'full' };
-  return { ok: true, log: { used: [...live, { digest: handoff.digest, expiresAt: handoff.expiresAt, accessVersion: handoff.accessVersion }] } };
+  const entry = { digest: handoff.digest, expiresAt: handoff.expiresAt, accessVersion: handoff.accessVersion };
+  return { ok: true, log: { ...(log.notBefore ? { notBefore: log.notBefore } : {}), used: [...live, entry] } };
 }

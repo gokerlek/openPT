@@ -47,7 +47,8 @@ function snoozedNow(audience: InstallAudience, now: Date): boolean {
   return snoozedHere[audience] || isSnoozed(readSnooze(audience), now);
 }
 
-function isStandalone(): boolean {
+/** Uygulama olarak (ana ekrandan) açık mı: `display-mode: standalone` ya da iOS `navigator.standalone`. Yalnız tarayıcıda. */
+export function isStandalone(): boolean {
   return window.matchMedia(STANDALONE).matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 

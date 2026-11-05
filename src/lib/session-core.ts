@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import { clientIdParam, clientManifestHref } from './client-manifest.ts';
 import { clientSessionValid } from './client-status.ts';
 import { GithubError, writeToFreshRepo } from './github/errors.ts';
-import { HANDOFF_NONCE_PATTERN, HANDOFF_TTL_DAYS, isHandoffToken, type Handoff } from './handoff.ts';
+import { HANDOFF_NONCE_PATTERN, handoffSeconds, isHandoffToken, type Handoff, type HandoffUse } from './handoff.ts';
 import {
   beginLoginCodeAttempt,
   finishLoginCodeAttempt,
@@ -184,18 +184,23 @@ const HANDOFF_PURPOSE = 'handoff';
 
 /**
  * Tek kullanımlık aktarım anahtarı (SPEC §5, `handoff.ts`): imzalı (`AUTH_SECRET`), amacı "handoff"; danışanın kimliğini,
- * OTURUMUN kuşağını, rastgele bir nonce'u ve 7 günlük son kullanmayı taşır. Rol taşımaz: oturum çerezi olarak geçmez.
- * Kuşak kayıttan değil oturumdan: erişimi kapatılmış (eski kuşaktaki) oturumun ürettiği anahtar da açmaz. Anahtar yalnız
- * dönen değerde var; çağıran onu sayfanın HTML'ine koyar, hiçbir yere yazmaz.
+ * OTURUMUN kuşağını, rastgele bir nonce'u ve son kullanmayı taşır: manifest'in açılış adresi için 7 gün, ekranda görünen
+ * "başka tarayıcıda aç" bağlantısı için 15 dk (`use`). Rol taşımaz: oturum çerezi olarak geçmez. Kuşak kayıttan değil
+ * oturumdan: erişimi kapatılmış (eski kuşaktaki) oturumun ürettiği anahtar da açmaz. Üretildiği an (`iat`) danışanın son
+ * çıkışıyla karşılaştırılır. Anahtar yalnız dönen değerde var; çağıran onu sayfanın HTML'ine koyar, hiçbir yere yazmaz.
  */
-export async function createHandoffToken(store: TokenClock, session: Pick<ClientSession, 'clientId' | 'accessVersion'>): Promise<string> {
+export async function createHandoffToken(
+  store: TokenClock,
+  session: Pick<ClientSession, 'clientId' | 'accessVersion'>,
+  use: HandoffUse = 'manifest',
+): Promise<string> {
   const payload = {
     purpose: HANDOFF_PURPOSE,
     clientId: session.clientId,
     accessVersion: session.accessVersion,
     nonce: randomBytes(16).toString('base64url'),
   };
-  return sign(store, payload, HANDOFF_TTL_DAYS * 24 * 60 * 60);
+  return sign(store, payload, handoffSeconds(use));
 }
 
 /**
@@ -207,11 +212,17 @@ export async function readHandoffToken(store: TokenClock, token: string, clientI
   if (!isHandoffToken(token)) return null;
   const payload = await verify<Record<string, unknown>>(store, token);
   if (!payload || payload.purpose !== HANDOFF_PURPOSE || 'role' in payload || payload.clientId !== clientId) return null;
-  const { accessVersion, nonce, exp } = payload;
+  const { accessVersion, nonce, iat, exp } = payload;
   if (typeof accessVersion !== 'number' || !Number.isInteger(accessVersion) || accessVersion < 1) return null;
-  if (typeof nonce !== 'string' || !HANDOFF_NONCE_PATTERN.test(nonce) || typeof exp !== 'number') return null;
+  if (typeof nonce !== 'string' || !HANDOFF_NONCE_PATTERN.test(nonce) || typeof iat !== 'number' || typeof exp !== 'number') return null;
   // Nonce buradan öteye geçmez: tek kullanım listesi ve önbelleği yalnız özetini tutar.
-  return { clientId, accessVersion, digest: createHash('sha256').update(nonce).digest('base64url'), expiresAt: new Date(exp * 1000).toISOString() };
+  return {
+    clientId,
+    accessVersion,
+    digest: createHash('sha256').update(nonce).digest('base64url'),
+    issuedAt: new Date(iat * 1000).toISOString(),
+    expiresAt: new Date(exp * 1000).toISOString(),
+  };
 }
 
 /**

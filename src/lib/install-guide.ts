@@ -94,6 +94,26 @@ function httpUrl(href: string): URL | null {
   }
 }
 
+/**
+ * "Safari'de / Chrome'da aç" ve "Bağlantıyı kopyala"nın adresleri. Açma bağlantısı (programla açılır, `x-safari-` ya da
+ * `intent:`) varsa aktarım anahtarlı adrese (`handoffPath`, kısa ömürlü) gider; kopyalanan ve ekranda gösterilen adres
+ * her zaman anahtarsızdır (`openPath`): danışanın başkasına iletebileceği metne oturum açan anahtar girmez.
+ */
+export function openElsewhereLinks({
+  ios,
+  origin,
+  openPath,
+  handoffPath,
+}: {
+  ios: boolean;
+  origin: string;
+  openPath: string;
+  handoffPath?: string | undefined;
+}): { open: string | null; copy: string } {
+  const target = new URL(handoffPath ?? openPath, origin).href;
+  return { open: ios ? safariUrl(target) : chromeIntentUrl(target), copy: new URL(openPath, origin).href };
+}
+
 /** iOS 17+ "Safari'de aç": `x-safari-https://…` adresi Safari'yi açar. Eski sürümde işe yaramazsa bağlantı kopyalanır. */
 export function safariUrl(href: string): string | null {
   const url = httpUrl(href);

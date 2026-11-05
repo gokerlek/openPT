@@ -483,10 +483,22 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
       accessVersion: 3,
       // Nonce'un kendisi dışarı çıkmaz: yalnız özeti (tek kullanım listesi ve önbelleği bununla).
       digest: createHash('sha256').update(String(payload.nonce)).digest('base64url'),
+      issuedAt: clock.now().toISOString(),
       expiresAt: new Date(clock.now().getTime() + 7 * DAY * 1000).toISOString(),
     });
     const other = decodeJwt(await createHandoffToken(store(), { clientId: ID, accessVersion: 3 }));
     assert.notEqual(other.nonce, payload.nonce, 'her anahtarın kendi nonce\'u');
+  });
+
+  test('ekranda görünen bağlantının anahtarı 15 dk geçerli (manifest\'inki 7 gün)', async () => {
+    const { clock, store } = world();
+    const token = await createHandoffToken(store(), { clientId: ID, accessVersion: 1 }, 'link');
+    const payload = decodeJwt(token);
+    assert.equal((payload.exp ?? 0) - (payload.iat ?? 0), 15 * 60);
+    clock.advance(15 * 60 - 1);
+    assert.notEqual(await readHandoffToken(store(), token, ID), null);
+    clock.advance(1);
+    assert.equal(await readHandoffToken(store(), token, ID), null, '15 dk doldu');
   });
 
   test('süresi dolmuş, başka kimliğin, başka sırla imzalanmış ya da bozuk anahtar okunmaz', async () => {

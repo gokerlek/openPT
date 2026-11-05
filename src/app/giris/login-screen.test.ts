@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginScreen, logoutPath } from './login-screen.ts';
+import { handoffStart, loginScreen, logoutPath } from './login-screen.ts';
 
 const ID = 'c_abc12345';
 const OTHER = 'c_baska123';
@@ -14,9 +14,17 @@ describe('/giris: oturumu programa geçirir, aktarım anahtarını kullanır, yo
     assert.deepEqual(loginScreen({ clientId: OTHER, session: { clientId: ID }, handoff: false, loggedOut: false }), { kind: 'me' });
   });
 
-  test('oturum yoksa (ya da başka danışanınsa) geçerli anahtar kullanılır: uç harcar ve oturum açar', () => {
+  test('yalnız hiç oturum yokken geçerli anahtar kullanılır: uç harcar ve oturum açar', () => {
     assert.deepEqual(loginScreen({ clientId: ID, session: null, handoff: true, loggedOut: false }), { kind: 'handoff', clientId: ID });
-    assert.deepEqual(loginScreen({ clientId: ID, session: { clientId: OTHER }, handoff: true, loggedOut: false }), { kind: 'handoff', clientId: ID });
+  });
+
+  test('başka danışanın açık oturumu anahtarla ezilmez (giriş CSRF\'si): /me, anahtar harcanmaz', () => {
+    assert.deepEqual(loginScreen({ clientId: ID, session: { clientId: OTHER }, handoff: true, loggedOut: false }), { kind: 'me' });
+  });
+
+  test('anahtar yalnız POST\'la harcanır: ana ekran uygulamasında kendiliğinden, tarayıcı sekmesinde "Devam"la', () => {
+    assert.equal(handoffStart({ standalone: true }), 'auto');
+    assert.equal(handoffStart({ standalone: false }), 'confirm');
   });
 
   test('anahtar yok ya da geçersizse yeni kare kod ekranı (kodu elle girme bağlantısı kimlikle)', () => {

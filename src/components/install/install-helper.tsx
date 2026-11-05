@@ -11,7 +11,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMessages } from '@/i18n/client';
 import { uiMessages } from '@/i18n/messages/ui';
-import { chromeIntentUrl, safariUrl, type InstallAudience, type InstallGuide } from '@/lib/install-guide';
+import { openElsewhereLinks, type InstallAudience, type InstallGuide } from '@/lib/install-guide';
 import { cn } from '@/lib/utils';
 import { useInstall } from './install-state';
 
@@ -27,18 +27,23 @@ import { useInstall } from './install-state';
  *
  * Sunucuda ve ilk çizimde cihaz bilinmez: `card` ve `inline` o ana kadar boş, `status` iskelet. Başka tarayıcıda
  * açma ve kopyalama `openPath`'i kullanır (danışan için kimlikli giriş adresi, PT için panel): uygulama içi
- * tarayıcının oturumu Safari'ye/Chrome'a geçmez, açılan sayfa girişe gelir.
+ * tarayıcının oturumu Safari'ye/Chrome'a geçmez, açılan sayfa girişe gelir. Danışanda açma bağlantısı (yalnız o)
+ * kısa ömürlü aktarım anahtarlı adrese gider (`handoffPath`): Safari/Chrome kendiliğinden girer; kopyalanan ve
+ * gösterilen adres anahtarsızdır (`openElsewhereLinks`).
  */
 export function InstallHelper({
   variant,
   audience,
   openPath,
+  handoffPath,
   className,
 }: {
   variant: 'card' | 'inline' | 'status';
   audience: InstallAudience;
   /** Safari'de / Chrome'da açılacak ve kopyalanacak yol (`/giris?c=…`, `/dashboard`). */
   openPath: string;
+  /** Yalnız açma bağlantısının yolu: oturumu açık danışanın kısa ömürlü aktarım anahtarıyla (`/giris?c=…&h=…`). */
+  handoffPath?: string;
   className?: string;
 }) {
   const { state, promptInstall, snooze } = useInstall();
@@ -48,7 +53,7 @@ export function InstallHelper({
 
   if (variant === 'inline') {
     if (!state || state.guide === 'installed') return null;
-    return <GuideBody guide={state.guide} openPath={openPath} onInstall={promptInstall} className={className} />;
+    return <GuideBody guide={state.guide} openPath={openPath} handoffPath={handoffPath} onInstall={promptInstall} className={className} />;
   }
 
   if (variant === 'card') {
@@ -75,7 +80,7 @@ export function InstallHelper({
           </CardAction>
         </CardHeader>
         <CardContent>
-          <GuideBody guide={state.guide} openPath={openPath} onInstall={promptInstall} />
+          <GuideBody guide={state.guide} openPath={openPath} handoffPath={handoffPath} onInstall={promptInstall} />
         </CardContent>
       </Card>
     );
@@ -102,7 +107,7 @@ export function InstallHelper({
       </CardHeader>
       {installed ? null : (
         <CardContent>
-          {guide ? <GuideBody guide={guide} openPath={openPath} onInstall={promptInstall} /> : <Skeleton className="h-11 w-full" />}
+          {guide ? <GuideBody guide={guide} openPath={openPath} handoffPath={handoffPath} onInstall={promptInstall} /> : <Skeleton className="h-11 w-full" />}
         </CardContent>
       )}
     </Card>
@@ -121,11 +126,13 @@ function StepIcon({ children }: { children: React.ReactNode }) {
 function GuideBody({
   guide,
   openPath,
+  handoffPath,
   onInstall,
   className,
 }: {
   guide: Exclude<InstallGuide, 'installed'>;
   openPath: string;
+  handoffPath?: string | undefined;
   onInstall: () => Promise<unknown>;
   className?: string;
 }) {
@@ -184,7 +191,7 @@ function GuideBody({
   }
 
   if (guide === 'ios-other' || guide === 'android-in-app') {
-    return <OpenElsewhere ios={guide === 'ios-other'} openPath={openPath} className={className} />;
+    return <OpenElsewhere ios={guide === 'ios-other'} openPath={openPath} handoffPath={handoffPath} className={className} />;
   }
 
   if (guide === 'mac-safari') {
@@ -211,10 +218,20 @@ function GuideBody({
 }
 
 /** iPhone'da Safari dışı ya da Android'de uygulama içi tarayıcı: asıl tarayıcıda aç ya da bağlantıyı kopyala. */
-function OpenElsewhere({ ios, openPath, className }: { ios: boolean; openPath: string; className?: string }) {
+function OpenElsewhere({
+  ios,
+  openPath,
+  handoffPath,
+  className,
+}: {
+  ios: boolean;
+  openPath: string;
+  handoffPath?: string | undefined;
+  className?: string;
+}) {
   const t = useMessages(uiMessages).installHelper;
-  const href = new URL(openPath, window.location.origin).href;
-  const open = ios ? safariUrl(href) : chromeIntentUrl(href);
+  // Anahtarlı adres yalnız açma bağlantısında; kopyalanan ve gösterilen adres anahtarsız.
+  const { open, copy: href } = openElsewhereLinks({ ios, origin: window.location.origin, openPath, handoffPath });
 
   const copy = async () => {
     try {

@@ -36,6 +36,10 @@ const tr = {
     loggedOutTitle: 'Çıkış yaptın',
     loggedOutBody: 'Tekrar girmek için antrenöründen yeni bir kare kod iste ve telefonunun kamerasıyla okut.',
     enterCode: 'Kodu elle gir',
+    /** Tarayıcı sekmesinde anahtar kendiliğinden kullanılmaz: kısa açıklama ve düğme. */
+    confirmTitle: 'Girişe devam et',
+    confirmBody: 'Bu bağlantı bu telefonda oturumunu açar. Bağlantıyı sen açtıysan devam et.',
+    continue: 'Devam',
     signingIn: 'Giriş yapılıyor…',
     retry: 'Tekrar dene',
   },

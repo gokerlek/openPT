@@ -1,7 +1,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
-import { consumeHandoff, issueInvite, redeemInvite, revokeAccess } from './clients-core.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { clientLogout, handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
+import { consumeHandoff, endHandoffs, issueInvite, redeemInvite, revokeAccess } from './clients-core.ts';
+import { GithubError } from './github/errors.ts';
 import { APP_REPO, clientRepo, clientStore, fakeBrowser, fakeClock, fakeGithub, INDEX_PATH, seedClient, sessionStore } from './fake-github.ts';
 import { createHandoffToken, readHandoffToken, type ClientSession } from './session-core.ts';
 
@@ -97,13 +100,45 @@ describe('/api/giris/aktarim çekirdeği: ana ekran uygulamasının ilk açılı
   test('geçerli anahtar harcanır ve anahtardaki kuşakla oturum açılır; aynı anahtar ikinci kez açmaz', async () => {
     const w = handoffWorld();
     const client = seedClient(w.gh, w.clock);
-    const other = seedClient(w.gh, w.clock);
     const token = await w.tokenFor(client.id);
-    // Başka danışanın oturumu engel değil: uygulama bu danışanınki.
-    assert.deepEqual(await w.route({ role: 'client', clientId: other.id, accessVersion: 1 }, { clientId: client.id, token }), { status: 200, body: { ok: true } });
+    assert.deepEqual(await w.route(null, { clientId: client.id, token }), { status: 200, body: { ok: true } });
     assert.deepEqual(w.sessions, [{ role: 'client', clientId: client.id, accessVersion: 1 }]);
     gone(await w.route(null, { clientId: client.id, token }));
     assert.equal(w.sessions.length, 1);
+  });
+
+  test('başka danışanın açık oturumu varken anahtar harcanmaz ve oturum değişmez (giriş CSRF\'si)', async () => {
+    const w = handoffWorld();
+    const client = seedClient(w.gh, w.clock);
+    const other = seedClient(w.gh, w.clock);
+    const token = await w.tokenFor(client.id);
+    const calls = w.gh.calls.length;
+    assert.deepEqual(await w.route({ role: 'client', clientId: other.id, accessVersion: 1 }, { clientId: client.id, token }), { status: 200, body: { ok: true } });
+    assert.equal(w.consumed(), 0);
+    assert.equal(w.sessions.length, 0, 'oturum yazılmaz: tarayıcıdaki danışan kalır');
+    assert.equal(w.gh.calls.length, calls);
+    assert.ok((await w.route(null, { clientId: client.id, token })).status === 200, 'anahtar harcanmamıştı');
+  });
+
+  test('uç yalnız POST, köken ve JSON denetimiyle; /giris sayfası anahtarı harcamaz', () => {
+    const root = join(import.meta.dirname, '..', '..');
+    const route = readFileSync(join(root, 'src/app/api/giris/aktarim/route.ts'), 'utf8');
+    assert.match(route, /export async function POST\(/);
+    assert.doesNotMatch(route, /export (async )?function (GET|PUT|PATCH|DELETE)\b/);
+    assert.match(route, /postGuard\(request\.headers, origin\(request\), locale\)/);
+    const page = readFileSync(join(root, 'src/app/giris/page.tsx'), 'utf8');
+    assert.doesNotMatch(page, /consumeHandoff|createSession/);
+  });
+
+  test('çıkıştan önce üretilmiş anahtar harcanmaz; çıkıştan sonra üretilen açar', async () => {
+    const w = handoffWorld();
+    const client = seedClient(w.gh, w.clock);
+    const before = await w.tokenFor(client.id);
+    w.clock.advance(1);
+    await endHandoffs(w.store, client.id);
+    gone(await w.route(null, { clientId: client.id, token: before }));
+    w.clock.advance(1);
+    assert.equal((await w.route(null, { clientId: client.id, token: await w.tokenFor(client.id) })).status, 200);
   });
 
   test('bozuk, süresi dolmuş ya da başka kimliğin anahtarı ve listede olmayan kimlik: 410, GitHub\'a gitmez', async () => {
@@ -147,6 +182,58 @@ describe('/api/giris/aktarim çekirdeği: ana ekran uygulamasının ilk açılı
     for (const body of [null, 'x', {}, { clientId: client.id }, { clientId: '../app', token }, { clientId: client.id, token: 5 }]) {
       assert.equal((await w.route(null, body)).status, 400, JSON.stringify(body));
     }
+  });
+});
+
+describe('danışanın çıkışı: bekleyen aktarım anahtarları kapanır, yazılamazsa çıkış yine olur', () => {
+  test('önce anahtarlar kapanır, sonra oturum silinir', async () => {
+    const order: string[] = [];
+    await clientLogout({
+      session: { role: 'client', clientId: 'c_abc12345', accessVersion: 1 },
+      endHandoffs: async (id) => {
+        order.push(`handoff ${id}`);
+      },
+      endSession: async () => {
+        order.push('session');
+      },
+      log: () => order.push('log'),
+    });
+    assert.deepEqual(order, ['handoff c_abc12345', 'session']);
+  });
+
+  test('anahtarlar kapatılamazsa (GitHub) çıkış yine olur; sebep günlüğe, anahtar yazılmaz', async () => {
+    const logs: string[] = [];
+    let ended = false;
+    await clientLogout({
+      session: { role: 'client', clientId: 'c_abc12345', accessVersion: 1 },
+      endHandoffs: async () => {
+        throw new GithubError('handoff.json: sahte GitHub hatası.', 502);
+      },
+      endSession: async () => {
+        ended = true;
+      },
+      log: (message) => logs.push(message),
+    });
+    assert.equal(ended, true);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? '', /c_abc12345.*502|502.*c_abc12345/);
+  });
+
+  test('oturum yoksa yalnız çerez silinir, GitHub\'a gidilmez', async () => {
+    let handoffs = 0;
+    let ended = false;
+    await clientLogout({
+      session: null,
+      endHandoffs: async () => {
+        handoffs += 1;
+      },
+      endSession: async () => {
+        ended = true;
+      },
+      log: () => {},
+    });
+    assert.equal(handoffs, 0);
+    assert.equal(ended, true);
   });
 });
 

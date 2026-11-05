@@ -41,8 +41,9 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const health = healthConsentState(client);
   const firstName = client.name.split(/\s+/)[0] ?? client.name;
   const asking = health === 'pending' || health === 'outdated';
-  // Başka tarayıcıda (Safari, Chrome) açılacak giriş adresi aktarım anahtarıyla: o tarayıcı oturumu kendiliğinden açar.
-  const openPath = clientStartPath(client.id, session ? await createHandoffToken(session) : null);
+  // Başka tarayıcıda (Safari, Chrome) açılacak giriş adresi: yalnız açma bağlantısı 15 dk'lık aktarım anahtarıyla (o
+  // tarayıcı kendiliğinden girer); kopyalanan ve gösterilen adres anahtarsız.
+  const handoffPath = session ? clientStartPath(client.id, await createHandoffToken(session, 'link')) : undefined;
 
   return (
     <main className="flex flex-col gap-6">
@@ -58,8 +59,8 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         />
       ) : null}
 
-      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe anahtarla gider. */}
-      <InstallHelper variant="card" audience="client" openPath={openPath} />
+      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe gider. */}
+      <InstallHelper variant="card" audience="client" openPath={clientStartPath(client.id)} handoffPath={handoffPath} />
 
       {/* Antrenmandan 10 dk – 24 saat sonra "Antrenman ne kadar zordu?" (§2.9); yoklamanın girdisini de telefona alır. */}
       <AfterCheck clientId={client.id} />

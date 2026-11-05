@@ -4,7 +4,7 @@ import { ptClientsMessages } from '../i18n/messages/pt-clients/index.ts';
 import { checkInvite, newInvite, type InviteCheck } from './client-access.ts';
 import { clientSessionValid, indexWithStatus, INVITE_MAX_ATTEMPTS, inviteStatus, nextHealthModule, revokedInvite } from './client-status.ts';
 import { describeError, GithubError } from './github/errors.ts';
-import { handoffUsed, parseHandoffLog, spendHandoff, type Handoff, type HandoffLog } from './handoff.ts';
+import { handoffRejection, parseHandoffLog, signOutHandoffs, spendHandoff, type Handoff, type HandoffLog } from './handoff.ts';
 import {
   clientIndexSchema,
   HEALTH_CONSENT_VERSION,
@@ -265,14 +265,16 @@ export type HandoffResult =
    * Nedenler yalnız testler ve sunucu için: uç hepsine aynı "yeni kare kod iste" yanıtını verir.
    * - `closed`: kayıt yok (silindi), arşivde ya da anahtarın kuşağı kayıttakinden farklı ("Erişimi kapat")
    * - `used`: bu anahtar daha önce kullanıldı
+   * - `signedOut`: anahtar danışanın son çıkışından önce üretildi
    * - `full`: kullanılmış anahtar listesi dolu (`HANDOFF_MAX_USED`)
    * - `unreadable`: `handoff.json` bozuk; üzerine yazılmaz (sebep günlüğe)
    */
-  | { ok: false; reason: 'closed' | 'used' | 'full' | 'unreadable' };
+  | { ok: false; reason: 'closed' | 'used' | 'signedOut' | 'full' | 'unreadable' };
 
 /**
  * İmzası, amacı, süresi ve kimliği doğrulanmış aktarım anahtarını (`readHandoffToken`) tek kez kullanır (SPEC §5).
- * Kullanılmış anahtarın tekrarı önce önbellekten reddedilir (aynı anahtarla istek yağdırmak GitHub kotasını tüketemez).
+ * Kullanılmış ya da danışanın son çıkışından önce üretilmiş anahtar önce önbellekten reddedilir (aynı anahtarla istek
+ * yağdırmak GitHub kotasını tüketemez).
  * Sonra kayıt taze okunur: danışan var, arşivde değil ve anahtarın kuşağı kayıttakiyle aynı olmalı ("Erişimi kapat"
  * bekleyen anahtarları da geçersiz kılar). En son nonce özeti `handoff.json`'a taze okumanın `sha` kilidiyle yazılır: aynı
  * anahtar iki cihazdan aynı anda gelirse yalnız biri yazar, öteki taze okumada "kullanılmış" görür; ayrı bir anahtar
@@ -283,7 +285,8 @@ export type HandoffResult =
 export async function consumeHandoff(store: ClientStore, handoff: Handoff): Promise<HandoffResult> {
   const id = handoff.clientId;
   const cached = parseHandoffLog(await store.readHandoffCached(id));
-  if (cached && handoffUsed(cached.log, handoff.digest)) return { ok: false, reason: 'used' };
+  const early = cached ? handoffRejection(cached.log, handoff) : null;
+  if (early) return { ok: false, reason: early };
 
   const record = await store.readClient(id);
   if (!record || !clientSessionValid(record.client, handoff.accessVersion)) return { ok: false, reason: 'closed' };
@@ -300,6 +303,34 @@ export async function consumeHandoff(store: ClientStore, handoff: Handoff): Prom
     try {
       await store.writeHandoff(id, next.log, parsed.sha, 'Aktarım anahtarı kullanıldı');
       return { ok: true, client: record.client };
+    } catch (error) {
+      if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
+      throw error;
+    }
+  }
+}
+
+/**
+ * Danışan çıkış yaptı (SPEC §5): o andan önce üretilmiş, henüz kullanılmamış aktarım anahtarları (ana ekran uygulamasının
+ * açılış adresi, "Safari'de aç" bağlantısı) artık açmaz. Çıkış anı kullanılmış anahtarlarla aynı dosyaya (`handoff.json`)
+ * taze okumanın `sha` kilidiyle yazılır; arada bir anahtar kullanılırsa (409) taze okuyup bir kez daha. Dosya bozuksa
+ * yazılmaz (bozuk dosyada hiçbir anahtar zaten açmaz; sebep günlüğe). GitHub'a ulaşılamazsa hata fırlar: çağıran çıkışı
+ * yine yapar ve sebebi günlüğe yazar (`clientLogout`). Yalnız henüz kullanılmamış anahtarları kapatır; başka bir
+ * tarayıcıda zaten açılmış oturumu kapatmaz (o "Erişimi kapat"ın işi).
+ */
+export async function endHandoffs(store: ClientStore, id: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    const stored = await store.readHandoff(id);
+    const parsed = parseHandoffLog(stored);
+    if (!parsed) {
+      store.log(`[cikis] ${id}: handoff.json beklenen biçimde değil; çıkış anı yazılmadı`);
+      return;
+    }
+    const next = signOutHandoffs(parsed.log, store.now());
+    if (next === parsed.log) return;
+    try {
+      await store.writeHandoff(id, next, parsed.sha, 'Danışan çıkış yaptı: bekleyen aktarım anahtarları kapandı');
+      return;
     } catch (error) {
       if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
       throw error;

@@ -245,6 +245,11 @@ export async function consumeHandoff(handoff: Handoff): ReturnType<typeof core.c
   return core.consumeHandoff(store(), handoff);
 }
 
+/** Danışan çıkış yaptı: bekleyen aktarım anahtarları kapanır; bkz. `clients-core.ts`. GitHub'a ulaşılamazsa fırlatır. */
+export async function endHandoffs(id: string): Promise<void> {
+  await core.endHandoffs(store(), id);
+}
+
 /** PT bildirimleri okudu: `inbox.seenAt` (Genel bakış, "Tümünü okundu say"). Kayıt yoksa false. */
 export async function markNoticesSeen(id: string, at: Date): Promise<boolean> {
   return core.markNoticesSeen(store(), id, at);

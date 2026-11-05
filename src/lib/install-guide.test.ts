@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   chromeIntentUrl,
   INSTALL_SNOOZE_DAYS,
+  openElsewhereLinks,
   installGuide,
   installSnoozeKey,
   isSnoozed,
@@ -147,5 +148,24 @@ describe('başka tarayıcıda açma bağlantıları', () => {
     );
     assert.equal(chromeIntentUrl('https://openpt.example/dashboard'), 'intent://openpt.example/dashboard#Intent;scheme=https;package=com.android.chrome;end');
     assert.equal(chromeIntentUrl('mailto:a@b.c'), null);
+  });
+
+  test('aktarım anahtarlı adres yalnız tarayıcıyı açan bağlantıda; kopyalanan ve gösterilen adreste anahtar yok', () => {
+    const origin = 'https://openpt.example';
+    const open = '/giris?c=c_abc123';
+    const handoff = '/giris?c=c_abc123&h=aaa.bbb.ccc';
+    assert.deepEqual(openElsewhereLinks({ ios: true, origin, openPath: open, handoffPath: handoff }), {
+      open: 'x-safari-https://openpt.example/giris?c=c_abc123&h=aaa.bbb.ccc',
+      copy: 'https://openpt.example/giris?c=c_abc123',
+    });
+    assert.deepEqual(openElsewhereLinks({ ios: false, origin, openPath: open, handoffPath: handoff }), {
+      open: 'intent://openpt.example/giris?c=c_abc123&h=aaa.bbb.ccc#Intent;scheme=https;package=com.android.chrome;end',
+      copy: 'https://openpt.example/giris?c=c_abc123',
+    });
+    // Anahtar yoksa (PT, eski çağrı) iki bağlantı aynı adrese.
+    assert.deepEqual(openElsewhereLinks({ ios: true, origin, openPath: '/dashboard' }), {
+      open: 'x-safari-https://openpt.example/dashboard',
+      copy: 'https://openpt.example/dashboard',
+    });
   });
 });

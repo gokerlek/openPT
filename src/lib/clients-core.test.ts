@@ -4,6 +4,7 @@ import { accessState, canRecordHealth, clientSessionValid, healthConsentState, i
 import {
   consumeHandoff,
   deleteClient,
+  endHandoffs,
   issueInvite,
   markNoticesSeen,
   parseInvite,
@@ -149,6 +150,7 @@ describe('aktarım anahtarı tek kullanımlık (handoff.json, sha kilidi)', () =
     clientId,
     accessVersion,
     digest: `d${String((counter += 1)).padStart(42, '0')}`,
+    issuedAt: w.clock.now().toISOString(),
     expiresAt: new Date(w.clock.now().getTime() + 7 * DAY_MS).toISOString(),
   });
   const log = (w: ReturnType<typeof world>, id: string) => w.gh.get(clientRepo(id), 'handoff.json') as { used: { digest: string }[] } | undefined;
@@ -220,6 +222,38 @@ describe('aktarım anahtarı tek kullanımlık (handoff.json, sha kilidi)', () =
     assert.equal(w.logs.length, 1);
     assert.match(w.logs[0] ?? '', /handoff\.json/);
     assert.equal(w.logs[0]?.includes(handoff.digest), false);
+  });
+
+  test('çıkış bekleyen anahtarları kapatır (sha kilidiyle, kullanılmış listesi korunur); sonra üretilen açar', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const used = handoffOf(w, client.id);
+    assert.ok((await consumeHandoff(w.store, used)).ok);
+    const pending = handoffOf(w, client.id);
+    w.clock.advance(1);
+    await endHandoffs(w.store, client.id);
+    assert.deepEqual(log(w, client.id), {
+      used: [{ digest: used.digest, expiresAt: used.expiresAt, accessVersion: 1 }],
+      notBefore: w.clock.now().toISOString(),
+    });
+    assert.deepEqual(await consumeHandoff(w.store, pending), { ok: false, reason: 'signedOut' });
+    w.clock.advance(1);
+    assert.ok((await consumeHandoff(w.store, handoffOf(w, client.id))).ok);
+  });
+
+  test('çıkış ile anahtarın kullanımı yarışırsa çıkış taze okuyup yeniden yazar; çıkış anı kaybolmaz', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    w.clock.advance(1);
+    let spent: Awaited<ReturnType<typeof consumeHandoff>> | null = null;
+    const racing = handoffOf(w, client.id);
+    w.gh.onNext('write', 'handoff.json', async () => {
+      spent = await consumeHandoff(w.store, racing);
+    }, 'Danışan çıkış yaptı: bekleyen aktarım anahtarları kapandı');
+    await endHandoffs(w.store, client.id);
+    assert.ok((spent as Awaited<ReturnType<typeof consumeHandoff>> | null)?.ok, 'yarışta önce yazan anahtar açtı');
+    assert.equal((log(w, client.id) as { notBefore?: string }).notBefore, w.clock.now().toISOString());
+    assert.equal(log(w, client.id)?.used.length, 1);
   });
 
   test('GitHub hatası yukarı çıkar ("yeni kare kod iste" denmez); anahtar harcanmamış kalır', async () => {

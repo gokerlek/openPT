@@ -8,7 +8,7 @@ import { appRepo, GithubError } from './github/client';
 import { sleep } from './github/errors';
 import { readJson, writeJson } from './github/files';
 import { checkAppRepo, createAppRepo } from './github/repos';
-import type { Handoff } from './handoff';
+import type { Handoff, HandoffUse } from './handoff';
 import * as core from './session-core';
 import type { AuthEnv, ClientSession, LoginCodeStore, OtpResult, PtSession, Session, SessionStore } from './session-core';
 
@@ -127,9 +127,12 @@ export async function clientManifestLink(requested?: string | null): Promise<str
   return core.clientManifestLink(await requestStore(), requested);
 }
 
-/** Bu oturumun aktarım anahtarı (başka tarayıcıda açılacak giriş adresi için); oturumun kuşağını taşır. */
-export async function createHandoffToken(session: ClientSession): Promise<string> {
-  return core.createHandoffToken({ env: authEnv(), now: () => new Date() }, session);
+/**
+ * Bu oturumun aktarım anahtarı; oturumun kuşağını taşır. `link`: ekranda görünen "başka tarayıcıda aç" bağlantısı için,
+ * 15 dk (manifest'inki 7 gün, `clientManifestLink`).
+ */
+export async function createHandoffToken(session: ClientSession, use: HandoffUse): Promise<string> {
+  return core.createHandoffToken({ env: authEnv(), now: () => new Date() }, session, use);
 }
 
 /** Adresteki anahtarın içi (imza, amaç, süre, kimlik tutuyorsa); tek kullanımı `consumeHandoff` denetler. */

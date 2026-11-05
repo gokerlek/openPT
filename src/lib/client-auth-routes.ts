@@ -106,15 +106,16 @@ const handoffBody = v.object({ clientId: v.string(), token: v.string() });
 
 /**
  * Aktarım anahtarıyla giriş (SPEC §5): ana ekran uygulamasının ilk açılışında `/giris` sayfası adresteki anahtarı buraya
- * yollar. Aynı danışanın oturumu zaten açıksa (Android'de uygulama tarayıcının çerezini paylaşır) anahtar harcanmaz.
- * Değilse anahtar doğrulanır (biçim, imza, amaç, süre, kimlik; GitHub'a gitmeden), listede olmayan kimlik GitHub'a gitmez,
+ * yollar. Tarayıcıda herhangi bir danışan oturumu zaten açıksa anahtar harcanmaz ve oturum değişmez: aynı danışansa
+ * (Android'de uygulama tarayıcının çerezini paylaşır) gerek yok, başka danışansa bir bağlantıyla birini başka hesaba
+ * geçirmek (giriş CSRF'si) olmasın. Değilse anahtar doğrulanır (biçim, imza, amaç, süre, kimlik; GitHub'a gitmeden), listede olmayan kimlik GitHub'a gitmez,
  * sonra anahtar tek kez kullanılır (kuşak kayıttakiyle aynı, danışan aktif; `consumeHandoff`) ve oturum anahtardaki
  * kuşakla açılır. Geçersiz, kullanılmış ya da kapatılmış anahtar aynı yanıtı alır: "antrenöründen yeni kare kod iste".
  * GitHub'a ulaşılamazsa 502 (anahtar harcanmamış kalır). Anahtar ne yanıta ne günlüğe yazılır.
  */
 export async function handoffRoute(
   deps: {
-    /** İsteğin danışan oturumu (yalnız imzayla okunmuş); yoksa null. */
+    /** İsteğin danışan oturumu (yalnız imzayla okunmuş, herhangi bir danışanın); yoksa null. */
     session: ClientSession | null;
     readToken(token: string, clientId: string): Promise<Handoff | null>;
     isKnownClient(id: string): Promise<boolean>;
@@ -130,7 +131,7 @@ export async function handoffRoute(
   const body = v.safeParse(handoffBody, input);
   if (!body.success || !v.is(clientIdSchema, body.output.clientId)) return { status: 400, body: { error: t.invalidRequest } };
   const { clientId, token } = body.output;
-  if (deps.session?.clientId === clientId) return { status: 200, body: { ok: true } };
+  if (deps.session) return { status: 200, body: { ok: true } };
   const gone = { status: 410, body: { error: t.handoffGone } };
   const handoff = await deps.readToken(token, clientId);
   if (!handoff) return gone;
@@ -145,4 +146,28 @@ export async function handoffRoute(
     deps.log(`[aktarim] ${clientId}: ${describeError(error)}`);
     return { status: 502, body: { error: t.unavailable } };
   }
+}
+
+/* --- çıkış --- */
+
+/**
+ * Danışanın çıkışı (`/api/auth/logout`, SPEC §5): önce bekleyen aktarım anahtarları kapanır (`endHandoffs`: o andan önce
+ * üretilmiş anahtar açmaz), sonra danışan çerezi silinir. Anahtarlar kapatılamazsa (GitHub) çıkış yine olur, sebep
+ * günlüğe yazılır (anahtar değil). O durumda kalan pencere: çıkıştan önce üretilmiş, henüz kullanılmamış anahtar son
+ * kullanmasına kadar (manifest'inki 7 gün, görünen bağlantınınki 15 dk) bir kez oturum açabilir.
+ */
+export async function clientLogout(deps: {
+  session: ClientSession | null;
+  endHandoffs(id: string): Promise<void>;
+  endSession(): Promise<void>;
+  log: Log;
+}): Promise<void> {
+  if (deps.session) {
+    try {
+      await deps.endHandoffs(deps.session.clientId);
+    } catch (error) {
+      deps.log(`[cikis] ${deps.session.clientId}: bekleyen aktarım anahtarları kapatılamadı: ${describeError(error)}`);
+    }
+  }
+  await deps.endSession();
 }
