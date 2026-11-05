@@ -1,7 +1,9 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import * as v from 'valibot';
+import { clientIdParam, clientManifestHref } from './client-manifest.ts';
 import { clientSessionValid } from './client-status.ts';
 import { GithubError, writeToFreshRepo } from './github/errors.ts';
+import { HANDOFF_NONCE_PATTERN, HANDOFF_TTL_DAYS, isHandoffToken, type Handoff } from './handoff.ts';
 import {
   beginLoginCodeAttempt,
   finishLoginCodeAttempt,
@@ -32,6 +34,7 @@ import {
   type CookieJar,
   type CookieOptions,
   type RefreshStore,
+  type TokenClock,
 } from './session-token.ts';
 
 /**
@@ -173,6 +176,54 @@ export async function readClientSession(store: CookieStore): Promise<ClientSessi
     if (session) return session;
   }
   return null;
+}
+
+// ---- aktarım anahtarı (ana ekran uygulaması) -------------------------------
+
+const HANDOFF_PURPOSE = 'handoff';
+
+/**
+ * Tek kullanımlık aktarım anahtarı (SPEC §5, `handoff.ts`): imzalı (`AUTH_SECRET`), amacı "handoff"; danışanın kimliğini,
+ * OTURUMUN kuşağını, rastgele bir nonce'u ve 7 günlük son kullanmayı taşır. Rol taşımaz: oturum çerezi olarak geçmez.
+ * Kuşak kayıttan değil oturumdan: erişimi kapatılmış (eski kuşaktaki) oturumun ürettiği anahtar da açmaz. Anahtar yalnız
+ * dönen değerde var; çağıran onu sayfanın HTML'ine koyar, hiçbir yere yazmaz.
+ */
+export async function createHandoffToken(store: TokenClock, session: Pick<ClientSession, 'clientId' | 'accessVersion'>): Promise<string> {
+  const payload = {
+    purpose: HANDOFF_PURPOSE,
+    clientId: session.clientId,
+    accessVersion: session.accessVersion,
+    nonce: randomBytes(16).toString('base64url'),
+  };
+  return sign(store, payload, HANDOFF_TTL_DAYS * 24 * 60 * 60);
+}
+
+/**
+ * Adresteki anahtarın içi: biçim, imza, süre, amaç ve kimlik tutuyorsa; değilse null. Nonce yerine SHA-256 özeti döner.
+ * Tek kullanımı ve kuşağın kayıttakiyle aynı olduğunu burası değil `consumeHandoff` denetler (GitHub'a gitmeden önce
+ * burada elenir).
+ */
+export async function readHandoffToken(store: TokenClock, token: string, clientId: string): Promise<Handoff | null> {
+  if (!isHandoffToken(token)) return null;
+  const payload = await verify<Record<string, unknown>>(store, token);
+  if (!payload || payload.purpose !== HANDOFF_PURPOSE || 'role' in payload || payload.clientId !== clientId) return null;
+  const { accessVersion, nonce, exp } = payload;
+  if (typeof accessVersion !== 'number' || !Number.isInteger(accessVersion) || accessVersion < 1) return null;
+  if (typeof nonce !== 'string' || !HANDOFF_NONCE_PATTERN.test(nonce) || typeof exp !== 'number') return null;
+  // Nonce buradan öteye geçmez: tek kullanım listesi ve önbelleği yalnız özetini tutar.
+  return { clientId, accessVersion, digest: createHash('sha256').update(nonce).digest('base64url'), expiresAt: new Date(exp * 1000).toISOString() };
+}
+
+/**
+ * Danışan sayfasının manifest bağlantısı (`client-manifest.ts`). Anahtar yalnız oturumu açık danışana ve yalnız kendi
+ * kimliğinde verilir: `requested` verilmezse oturumun kimliği (`/me`), verilirse adresteki kimlik (`/join?c=`) ve ancak
+ * oturumunkiyle aynıysa. Oturum burada yalnız imzayla okunur; kuşak anahtarın içinde, kullanılırken kayıtla denetlenir.
+ */
+export async function clientManifestLink(store: CookieStore, requested?: string | null): Promise<string> {
+  const session = await readClientSession(store);
+  const id = requested === undefined ? (session?.clientId ?? null) : clientIdParam(requested);
+  if (!session || !id || session.clientId !== id) return clientManifestHref(id);
+  return clientManifestHref(id, await createHandoffToken(store, session));
 }
 
 /**

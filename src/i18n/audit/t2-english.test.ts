@@ -1,7 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as v from 'valibot';
-import { loginScreen } from '../../app/giris/login-screen.ts';
 import { clientsSummary, clientWork } from '../../app/dashboard/clients/client-work.ts';
 import { attentionItems, type AttentionFacts } from '../../lib/attention.ts';
 import { originGuard, postGuard, setPasswordRoute } from '../../lib/client-auth-routes.ts';
@@ -47,10 +46,12 @@ const baseFacts: AttentionFacts = {
 const ctx = { now, timeZone: 'UTC', titleOf: (id: string) => (id === 'bench' ? 'Bench press' : id), locale: 'en' as const };
 
 describe('giriş (auth)', () => {
-  test('/giris bilgi satırı İngilizce', () => {
-    const screen = loginScreen({ clientId: 'c_abc123', remembered: null, loggedOut: true, passwordless: false, locale: 'en' });
-    assert.deepEqual(screen, { kind: 'password', clientId: 'c_abc123', notice: "You're signed out. Enter your password to sign back in." });
-    assert.equal(authMessages('en').loginScreen.noPasswordTitle, "You're signed out");
+  test('/giris ekranı İngilizce', () => {
+    const t = authMessages('en').loginScreen;
+    assert.equal(t.newCodeTitle, 'Ask your trainer for a new QR code');
+    assert.equal(t.loggedOutTitle, "You're signed out");
+    for (const text of Object.values(t)) english(text);
+    english(authMessages('en').routes.handoffGone);
   });
 
   test('şifre kuralı mesajları', () => {

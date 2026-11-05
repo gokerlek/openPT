@@ -25,6 +25,7 @@ import {
   type PasswordSession,
 } from './client-status.ts';
 import { describeError, GithubError } from './github/errors.ts';
+import { handoffUsed, parseHandoffLog, spendHandoff, type Handoff, type HandoffLog } from './handoff.ts';
 import { passwordProblem } from './password-rules.ts';
 import {
   clientIndexSchema,
@@ -75,6 +76,14 @@ export type ClientStore = {
    * etiketi). Özette şifrenin özeti yok.
    */
   readLoginGate(id: string): Promise<LoginGate>;
+  /** `handoff.json` (kullanılmış aktarım anahtarları), ham ve taze: yoksa null. */
+  readHandoff(id: string): Promise<StoredFile | null>;
+  /**
+   * Aynısı, ÖNBELLEKLİ: kullanılmış anahtarın tekrarı GitHub'a gitmeden reddedilsin. Dosya her yazıldığında o danışanınki
+   * düşer (`clients.ts`: `handoff-<id>` etiketi).
+   */
+  readHandoffCached(id: string): Promise<StoredFile | null>;
+  writeHandoff(id: string, log: HandoffLog, sha: string | undefined, message: string): Promise<void>;
   /** Uygulama repo'sundaki `data/clients.json`, ham ve taze: yoksa null. */
   readIndex(): Promise<StoredFile | null>;
   writeIndex(items: ClientIndexEntry[], sha: string | undefined, message: string): Promise<void>;
@@ -307,6 +316,56 @@ export async function revokeAccess(store: ClientStore, id: string): Promise<void
     sha,
     'Danışanın erişimi kapatıldı',
   );
+}
+
+/* --- aktarım anahtarı (ana ekran uygulaması) --- */
+
+export type HandoffResult =
+  | { ok: true; client: Client }
+  /**
+   * Nedenler yalnız testler ve sunucu için: uç hepsine aynı "yeni kare kod iste" yanıtını verir.
+   * - `closed`: kayıt yok (silindi), arşivde ya da anahtarın kuşağı kayıttakinden farklı ("Erişimi kapat")
+   * - `used`: bu anahtar daha önce kullanıldı
+   * - `full`: kullanılmış anahtar listesi dolu (`HANDOFF_MAX_USED`)
+   * - `unreadable`: `handoff.json` bozuk; üzerine yazılmaz (sebep günlüğe)
+   */
+  | { ok: false; reason: 'closed' | 'used' | 'full' | 'unreadable' };
+
+/**
+ * İmzası, amacı, süresi ve kimliği doğrulanmış aktarım anahtarını (`readHandoffToken`) tek kez kullanır (SPEC §5).
+ * Kullanılmış anahtarın tekrarı önce önbellekten reddedilir (aynı anahtarla istek yağdırmak GitHub kotasını tüketemez).
+ * Sonra kayıt taze okunur: danışan var, arşivde değil ve anahtarın kuşağı kayıttakiyle aynı olmalı ("Erişimi kapat"
+ * bekleyen anahtarları da geçersiz kılar). En son nonce özeti `handoff.json`'a taze okumanın `sha` kilidiyle yazılır: aynı
+ * anahtar iki cihazdan aynı anda gelirse yalnız biri yazar, öteki taze okumada "kullanılmış" görür; ayrı bir anahtar
+ * çakışırsa bir kez daha denenir. Yazma ile kayıt okuması arasında erişim kapatılırsa açılan oturum eski kuşağı taşır ve
+ * ilk okumada düşer. GitHub'a ulaşılamazsa hata fırlar (anahtar harcanmamış kalır). Anahtar, nonce ya da özeti günlüğe
+ * yazılmaz.
+ */
+export async function consumeHandoff(store: ClientStore, handoff: Handoff): Promise<HandoffResult> {
+  const id = handoff.clientId;
+  const cached = parseHandoffLog(await store.readHandoffCached(id));
+  if (cached && handoffUsed(cached.log, handoff.digest)) return { ok: false, reason: 'used' };
+
+  const record = await store.readClient(id);
+  if (!record || !clientSessionValid(record.client, handoff.accessVersion)) return { ok: false, reason: 'closed' };
+
+  for (let attempt = 0; ; attempt += 1) {
+    const stored = await store.readHandoff(id);
+    const parsed = parseHandoffLog(stored);
+    if (!parsed) {
+      store.log(`[aktarim] ${id}: handoff.json beklenen biçimde değil; anahtar kullanılmadı`);
+      return { ok: false, reason: 'unreadable' };
+    }
+    const next = spendHandoff(parsed.log, handoff, record.client.access.version, store.now());
+    if (!next.ok) return next;
+    try {
+      await store.writeHandoff(id, next.log, parsed.sha, 'Aktarım anahtarı kullanıldı');
+      return { ok: true, client: record.client };
+    } catch (error) {
+      if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
+      throw error;
+    }
+  }
 }
 
 /* --- şifre --- */

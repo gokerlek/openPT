@@ -1,6 +1,7 @@
 /**
- * Giriş: danışanın kare kodla katılımı (`/join`), şifreyle girişi (`/giris`), antrenör girişi (`/login`), şifre
- * kuralları, giriş uçlarının mesajları (`client-auth-routes.ts`, `api/auth`) ve giriş kodu e-postası.
+ * Giriş: danışanın kare kodla katılımı (`/join`), girişi (`/giris`: ana ekran uygulamasının aktarım anahtarı, yeni kare
+ * kod), antrenör girişi (`/login`), şifre kuralları, giriş uçlarının mesajları (`client-auth-routes.ts`, `api/auth`) ve
+ * giriş kodu e-postası.
  */
 const tr = {
   /** Şifre kuralları (`password-rules.ts`) ve şifre alanlarının mesajları (`schemas/auth.ts`). */
@@ -25,6 +26,8 @@ const tr = {
     jsonRequired: 'İstek JSON olmalı.',
     unavailable: 'Şu an giriş yapılamıyor. Biraz sonra tekrar dene.',
     invalidRequest: 'İstek geçersiz.',
+    /** Aktarım anahtarı geçersiz, kullanılmış ya da kapatılmış (`/api/giris/aktarim`). */
+    handoffGone: 'Bu giriş bağlantısı artık geçerli değil. Antrenöründen yeni bir kare kod iste.',
     codeLength: (length: number) => `Kod ${length} haneli olmalı.`,
     /** Kare kodla giriş reddedilince (nedene göre); `none` bilinmeyen kimlik ve davetsiz danışan için de. */
     join: {
@@ -42,21 +45,20 @@ const tr = {
     passwordNotAllowed: 'Bu oturumda şifre belirlenemez. Şifreni değiştirmek için antrenöründen yeni bir kare kod iste.',
     passwordNotSaved: 'Şifre kaydedilemedi. Biraz sonra tekrar dene.',
   },
-  /** `/giris` ekranının bilgi satırları (`giris/login-screen.ts`). */
+  /** `/giris` ekranı (`giris/new-code.tsx`, `giris/handoff-sign-in.tsx`). */
   loginScreen: {
-    loggedOutNotice: 'Çıkış yaptın. Tekrar girmek için şifreni yaz.',
-    noPasswordTitle: 'Çıkış yaptın',
-    noPasswordNotice: 'Bu hesabın şifresi yok; tekrar girmek için antrenöründen yeni bir kare kod iste.',
+    newCodeTitle: 'Antrenöründen yeni kare kod iste',
+    newCodeBody: 'Bu telefonda oturumun açık değil. Antrenörünün göstereceği yeni kare kodu telefonunun kamerasıyla okut.',
+    loggedOutTitle: 'Çıkış yaptın',
+    loggedOutBody: 'Tekrar girmek için antrenöründen yeni bir kare kod iste ve telefonunun kamerasıyla okut.',
+    enterCode: 'Kodu elle gir',
+    signingIn: 'Giriş yapılıyor…',
+    retry: 'Tekrar dene',
   },
-  /** Danışanın şifreyle girişi (`/giris`). */
+  /** Danışanın girişi (`/giris`). */
   login: {
     title: 'Giriş',
     welcomeBack: 'Tekrar hoş geldin.',
-    openLinkTitle: 'Bağlantını aç',
-    openLinkBody: 'Antrenöründen aldığın bağlantıyı aç ya da yeni bir kare kod iste.',
-    passwordLabel: 'Şifre',
-    submit: 'Giriş yap',
-    forgot: 'Şifreni unuttun mu? Antrenörüne söyle, yeni kare kod versin.',
     trainerPrompt: 'Antrenör müsün?',
     trainerLink: 'Buradan gir',
   },

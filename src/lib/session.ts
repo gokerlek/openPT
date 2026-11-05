@@ -8,6 +8,7 @@ import { appRepo, GithubError } from './github/client';
 import { sleep } from './github/errors';
 import { readJson, writeJson } from './github/files';
 import { checkAppRepo, createAppRepo } from './github/repos';
+import type { Handoff } from './handoff';
 import * as core from './session-core';
 import type { AuthEnv, ClientSession, LoginCodeStore, OtpResult, PtSession, Session, SessionStore } from './session-core';
 
@@ -116,6 +117,24 @@ export async function sessionClient(session: ClientSession) {
 /** İki role açık okuma uçları: PT ya da kayıtla doğrulanmış danışan. Kayıt okunamazsa fırlatır. */
 export async function readAnySession(): Promise<Session | null> {
   return core.readAnySession(await requestStore());
+}
+
+/**
+ * Danışan sayfasının manifest bağlantısı: oturumu açık danışana kendi kimliğinde tek kullanımlık aktarım anahtarıyla
+ * (`session-core.ts`). `requested` yoksa oturumun kimliği, varsa adresteki kimlik.
+ */
+export async function clientManifestLink(requested?: string | null): Promise<string> {
+  return core.clientManifestLink(await requestStore(), requested);
+}
+
+/** Bu oturumun aktarım anahtarı (başka tarayıcıda açılacak giriş adresi için); oturumun kuşağını taşır. */
+export async function createHandoffToken(session: ClientSession): Promise<string> {
+  return core.createHandoffToken({ env: authEnv(), now: () => new Date() }, session);
+}
+
+/** Adresteki anahtarın içi (imza, amaç, süre, kimlik tutuyorsa); tek kullanımı `consumeHandoff` denetler. */
+export async function readHandoffToken(token: string, clientId: string): Promise<Handoff | null> {
+  return core.readHandoffToken({ env: authEnv(), now: () => new Date() }, token, clientId);
 }
 
 /** Yalnız o rolün oturumunu kapatır. */

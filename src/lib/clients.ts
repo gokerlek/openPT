@@ -11,6 +11,7 @@ import * as core from './clients-core';
 import { CLIENT_INDEX_PATH, type ClientStore } from './clients-core';
 import { serverEnv } from './env';
 import { appRepo, clientRepoName, GithubError } from './github/client';
+import type { Handoff } from './handoff';
 import { refreshInstallationToken } from './github/app-auth';
 import { sleep, writeToFreshRepo } from './github/errors';
 import { deleteFile, readJson, writeJson } from './github/files';
@@ -27,7 +28,8 @@ import { heartRateOf, trainingOf, type Client, type ClientIndexEntry, type Clien
  *
  * Her danışan kendi özel repo'sunda: `client.json` kaydın kendisi (`client-record.ts`), `invite.json`
  * davetin özeti, `auth.json` şifrenin özeti ve deneme sayacı (yalnız burada; uygulama repo'suna hiç
- * yazılmaz), `program.json` danışana özel program (`src/lib/programs.ts`). Uygulama
+ * yazılmaz), `handoff.json` kullanılmış aktarım anahtarlarının nonce'u (`handoff.ts`), `program.json`
+ * danışana özel program (`src/lib/programs.ts`). Uygulama
  * repo'sundaki `data/clients.json` yalnız kimlik ve durum tutar; liste
  * önce oradan, sonra her danışanın kendi repo'sundan okunur (30 danışan → 30 istek).
  */
@@ -36,6 +38,7 @@ export { CLIENT_INDEX_PATH, readClient };
 
 const INVITE_PATH = 'invite.json';
 const AUTH_PATH = 'auth.json';
+const HANDOFF_PATH = 'handoff.json';
 const CLIENT_INDEX_TAG = 'client-index';
 
 /** Danışanın şifreyle giriş özetinin önbellek etiketi: kaydı ya da `auth.json`'u her yazıldığında düşer. */
@@ -56,6 +59,21 @@ function readLoginGate(id: string) {
     ['client-login-gate', id],
     { tags: [loginTag(id)], revalidate: 60 },
   )();
+}
+
+/** Kullanılmış aktarım anahtarlarının önbellek etiketi: `handoff.json` yazılınca ya da repo silinince düşer. */
+const handoffTag = (id: string) => `handoff-${id}`;
+const dropHandoff = (id: string) => revalidateTag(handoffTag(id), { expire: 0 });
+
+/**
+ * Kullanılmış aktarım anahtarları, Next'in veri önbelleğinde (sunucu örnekleri arasında ortak): kullanılmış anahtarın
+ * tekrarı GitHub'a gitmez. Her yazmada düşer; 60 sn üst sınır. Karar yine taze okumayla verilir (`consumeHandoff`).
+ */
+function readHandoffCached(id: string) {
+  return unstable_cache(() => readJson<unknown>(clientRepoName(id), HANDOFF_PATH), ['client-handoff', id], {
+    tags: [handoffTag(id)],
+    revalidate: 60,
+  })();
 }
 
 function store(): ClientStore {
@@ -91,6 +109,12 @@ function store(): ClientStore {
       dropLoginGate(id);
     },
     readLoginGate,
+    readHandoff: (id) => readJson<unknown>(clientRepoName(id), HANDOFF_PATH),
+    readHandoffCached,
+    writeHandoff: async (id, log, sha, message) => {
+      await writeJson(clientRepoName(id), HANDOFF_PATH, log, { sha, message });
+      dropHandoff(id);
+    },
     readIndex: () => readJson<unknown>(appRepo(), CLIENT_INDEX_PATH),
     writeIndex: async (items, sha, message) => {
       await writeJson(appRepo(), CLIENT_INDEX_PATH, items, { sha, message });
@@ -99,6 +123,7 @@ function store(): ClientStore {
     deleteRepo: async (id) => {
       await deleteClientRepo(id);
       dropLoginGate(id);
+      dropHandoff(id);
     },
     log: (message) => console.error(message),
   };
@@ -262,6 +287,11 @@ export async function setClientPassword(
 /** Şifreyle giriş (deneme sayılır, sonra karşılaştırılır); bkz. `clients-core.ts`. */
 export async function loginWithPassword(id: string, password: string): ReturnType<typeof core.loginWithPassword> {
   return core.loginWithPassword(store(), id, password);
+}
+
+/** Aktarım anahtarını tek kez kullanır (ana ekran uygulamasının ilk açılışı); bkz. `clients-core.ts`. */
+export async function consumeHandoff(handoff: Handoff): ReturnType<typeof core.consumeHandoff> {
+  return core.consumeHandoff(store(), handoff);
 }
 
 /** PT bildirimleri okudu: `inbox.seenAt` (Genel bakış, "Tümünü okundu say"). Kayıt yoksa false. */

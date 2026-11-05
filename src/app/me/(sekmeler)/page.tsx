@@ -3,12 +3,13 @@ import { InstallHelper } from '@/components/install/install-helper';
 import { clientHomeMessages } from '@/i18n/messages/client-home';
 import { getLocale, getMessages } from '@/i18n/server';
 import { loadTodayCare } from '@/lib/client-care';
+import { clientStartPath } from '@/lib/client-manifest';
 import { canRecordHealth, canSetPassword, healthConsentState, outdatedHealthFields } from '@/lib/client-status';
 import { readAppConfig } from '@/lib/config';
 import { todayIn } from '@/lib/format';
 import { currentClient } from '@/lib/guards';
 import { isOwnProgramId } from '@/lib/own-programs';
-import { readClientSession } from '@/lib/session';
+import { createHandoffToken, readClientSession } from '@/lib/session';
 import { AfterCheck } from '../after-check';
 import { ClientHeader } from '../client-header';
 import { ConsentCard } from '../consent-card';
@@ -42,6 +43,8 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const health = healthConsentState(client);
   const firstName = client.name.split(/\s+/)[0] ?? client.name;
   const asking = health === 'pending' || health === 'outdated';
+  // Başka tarayıcıda (Safari, Chrome) açılacak giriş adresi aktarım anahtarıyla: o tarayıcı oturumu kendiliğinden açar.
+  const openPath = clientStartPath(client.id, session ? await createHandoffToken(session) : null);
 
   return (
     <main className="flex flex-col gap-6">
@@ -63,8 +66,8 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         <PasswordCard reset={Boolean(client.access.passwordSetAt)} />
       ) : null}
 
-      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe kimlikle gider. */}
-      <InstallHelper variant="card" audience="client" openPath={`/giris?c=${encodeURIComponent(client.id)}`} />
+      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe anahtarla gider. */}
+      <InstallHelper variant="card" audience="client" openPath={openPath} />
 
       {/* Antrenmandan 10 dk – 24 saat sonra "Antrenman ne kadar zordu?" (§2.9); yoklamanın girdisini de telefona alır. */}
       <AfterCheck clientId={client.id} />

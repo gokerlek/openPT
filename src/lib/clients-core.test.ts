@@ -14,6 +14,8 @@ import {
   passwordState,
 } from './client-status.ts';
 import {
+  consumeHandoff,
+  deleteClient,
   issueInvite,
   loginGateReason,
   loginWithPassword,
@@ -27,6 +29,7 @@ import {
 } from './clients-core.ts';
 import { APP_REPO, clientRepo, clientStore, fakeClock, fakeGithub, INDEX_PATH, seedClient } from './fake-github.ts';
 import { GithubError } from './github/errors.ts';
+import type { Handoff } from './handoff.ts';
 import { measurementLock } from './measurement-log.ts';
 import { HEALTH_CONSENT_VERSION, type Client, type ClientInput, type HealthField } from './schemas/client.ts';
 
@@ -152,6 +155,96 @@ describe('erişimi kapat: önce davet silinir, sonra kuşak artar', () => {
       assert.deepEqual(await redeemInvite(w.store, client.id, code), { ok: false, reason: 'none' });
     });
   }
+});
+
+describe('aktarım anahtarı tek kullanımlık (handoff.json, sha kilidi)', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  let counter = 0;
+  const handoffOf = (w: ReturnType<typeof world>, clientId: string, accessVersion = 1): Handoff => ({
+    clientId,
+    accessVersion,
+    digest: `d${String((counter += 1)).padStart(42, '0')}`,
+    expiresAt: new Date(w.clock.now().getTime() + 7 * DAY_MS).toISOString(),
+  });
+  const log = (w: ReturnType<typeof world>, id: string) => w.gh.get(clientRepo(id), 'handoff.json') as { used: { digest: string }[] } | undefined;
+
+  test('ilk kullanım açar ve yalnız nonce özetini yazar; ikinci kullanım açmaz', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const handoff = handoffOf(w, client.id);
+    const first = await consumeHandoff(w.store, handoff);
+    assert.ok(first.ok);
+    assert.equal(first.client.id, client.id);
+    assert.deepEqual(log(w, client.id), { used: [{ digest: handoff.digest, expiresAt: handoff.expiresAt, accessVersion: 1 }] });
+    assert.deepEqual(await consumeHandoff(w.store, handoff), { ok: false, reason: 'used' });
+    assert.equal(log(w, client.id)?.used.length, 1);
+    assert.ok(w.gh.calls.some((call) => call === `write ${clientRepo(client.id)}/handoff.json Aktarım anahtarı kullanıldı`));
+  });
+
+  test('"Erişimi kapat" bekleyen anahtarı geçersiz kılar; arşivdeki ve silinmiş danışan da açmaz', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const pending = handoffOf(w, client.id);
+    await revokeAccess(w.store, client.id);
+    assert.deepEqual(await consumeHandoff(w.store, pending), { ok: false, reason: 'closed' });
+    assert.equal(log(w, client.id), undefined, 'hiçbir şey yazılmaz');
+    assert.ok((await consumeHandoff(w.store, handoffOf(w, client.id, 2))).ok, 'yeni kuşağın anahtarı açar');
+
+    await updateClient(w.store, client.id, form(await w.record(client.id), { status: 'archived' }));
+    assert.deepEqual(await consumeHandoff(w.store, handoffOf(w, client.id, 2)), { ok: false, reason: 'closed' });
+    await deleteClient(w.store, client.id);
+    assert.deepEqual(await consumeHandoff(w.store, handoffOf(w, client.id, 2)), { ok: false, reason: 'closed' });
+  });
+
+  test('aynı anahtar iki cihazdan aynı anda: yalnız biri açar', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const handoff = handoffOf(w, client.id);
+    const results = await Promise.all([consumeHandoff(w.store, handoff), consumeHandoff(w.store, handoff)]);
+    assert.equal(results.filter((result) => result.ok).length, 1, JSON.stringify(results));
+    assert.deepEqual(results.find((result) => !result.ok), { ok: false, reason: 'used' });
+    assert.equal(log(w, client.id)?.used.length, 1);
+  });
+
+  test('iki ayrı anahtar aynı anda: çakışan taze okuyup bir kez daha yazar, ikisi de açar', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const results = await Promise.all([consumeHandoff(w.store, handoffOf(w, client.id)), consumeHandoff(w.store, handoffOf(w, client.id))]);
+    assert.deepEqual(results.map((result) => result.ok), [true, true]);
+    assert.equal(log(w, client.id)?.used.length, 2);
+  });
+
+  test('kullanılmış anahtarın tekrarı önbellekten reddedilir: GitHub\'a gitmez', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const handoff = handoffOf(w, client.id);
+    assert.ok((await consumeHandoff(w.store, handoff)).ok);
+    assert.deepEqual(await consumeHandoff(w.store, handoff), { ok: false, reason: 'used' }, 'önbelleği doldurur');
+    const calls = w.gh.calls.length;
+    for (let index = 0; index < 50; index += 1) assert.deepEqual(await consumeHandoff(w.store, handoff), { ok: false, reason: 'used' });
+    assert.equal(w.gh.calls.length, calls);
+  });
+
+  test('bozuk handoff.json üzerine yazılmaz: anahtar açmaz, sebep günlüğe (özet yazılmaz)', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    w.gh.put(clientRepo(client.id), 'handoff.json', { used: 'bozuk' });
+    const handoff = handoffOf(w, client.id);
+    assert.deepEqual(await consumeHandoff(w.store, handoff), { ok: false, reason: 'unreadable' });
+    assert.deepEqual(log(w, client.id), { used: 'bozuk' });
+    assert.equal(w.logs.length, 1);
+    assert.match(w.logs[0] ?? '', /handoff\.json/);
+    assert.equal(w.logs[0]?.includes(handoff.digest), false);
+  });
+
+  test('GitHub hatası yukarı çıkar ("yeni kare kod iste" denmez); anahtar harcanmamış kalır', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const handoff = handoffOf(w, client.id);
+    w.gh.failNext('write', 'handoff.json', 502);
+    await assert.rejects(consumeHandoff(w.store, handoff), (error) => error instanceof GithubError && error.status === 502);
+    assert.ok((await consumeHandoff(w.store, handoff)).ok, 'yeniden denenince açar');
+  });
 });
 
 describe('danışan listesi: durum kayıtla aynı kalır', () => {

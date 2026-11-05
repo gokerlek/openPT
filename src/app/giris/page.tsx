@@ -6,38 +6,43 @@ import { Card, CardContent } from '@/components/ui/card';
 import { LocaleSwitch } from '@/i18n/locale-switch';
 import { authMessages } from '@/i18n/messages/auth';
 import { getMessages } from '@/i18n/server';
-import { clientManifestHref } from '@/lib/client-manifest';
+import { clientIdParam, clientManifestHref } from '@/lib/client-manifest';
 import { readAppConfig } from '@/lib/config';
-import { CLIENT_ID_PATTERN } from '@/lib/schemas/client';
-import { readClientSession } from '@/lib/session';
-import { ClientLoginForm } from './login-form';
-import { signedInRedirect } from './login-screen';
+import { isHandoffToken } from '@/lib/handoff';
+import { readClientSession, readHandoffToken } from '@/lib/session';
+import { HandoffSignIn } from './handoff-sign-in';
+import { loginScreen } from './login-screen';
+import { NewCodeNotice } from './new-code';
 
-/** Manifest adresteki kimlikle (`lib/client-manifest.ts`): buradan eklenen uygulama da danışanı tanır. */
+/**
+ * Manifest adresteki kimlikle (`lib/client-manifest.ts`): buradan eklenen uygulama da danışanı tanır. Anahtarsız: bu
+ * sayfa açık oturumu olmayana çizilir. Adres aktarım anahtarı taşıyabilir: sayfa başka siteye `Referer` göndermez.
+ */
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ c?: string }> }): Promise<Metadata> {
   const [{ c }, t] = await Promise.all([searchParams, getMessages(authMessages)]);
-  return { title: t.login.title, manifest: clientManifestHref(c) };
+  return { title: t.login.title, manifest: clientManifestHref(c), referrer: 'no-referrer' };
 }
 
 /**
- * Danışanın şifreyle girişi (SPEC §5). İlk giriş kare kodla (`/join`), sonrakiler burada. Kimlik
- * adresten (`?c=`) ya da telefonda saklanandan gelir; danışan kimlik yazmaz. İkisi de yoksa
- * sayfa bağlantıyı açmasını ya da yeni kare kod istemesini söyler. Yalnız telefon: tek sütun.
+ * Danışanın girişi (SPEC §5). Şifre yok; karar `login-screen.ts`'te: açık oturum programa, ana ekran uygulamasının
+ * aktarım anahtarı (`?h=`, burada imzası, amacı, süresi ve kimliği denetlenir; GitHub'a gidilmez) istemcide
+ * `/api/giris/aktarim`'a yollanır, ikisi de yoksa "antrenöründen yeni kare kod iste". Yalnız telefon: tek sütun.
  */
 export default async function ClientLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ c?: string; cikis?: string; sifre?: string }>;
+  searchParams: Promise<{ c?: string; h?: string; cikis?: string }>;
 }) {
-  const { c, cikis, sifre } = await searchParams;
-  const loggedOut = cikis === '1';
-  // Açık oturum doğrudan programa (ana ekrandaki uygulama da buradan açılır); geçersizse /me onu nedeniyle
-  // /join'e gönderir (döngü yok).
-  const target = signedInRedirect({ signedIn: !loggedOut && (await readClientSession()) !== null, loggedOut });
-  if (target) redirect(target);
+  const { c, h, cikis } = await searchParams;
+  const clientId = clientIdParam(c);
+  const [session, handoff] = await Promise.all([
+    readClientSession(),
+    clientId && isHandoffToken(h) ? readHandoffToken(h, clientId) : null,
+  ]);
+  const screen = loginScreen({ clientId, session, handoff: handoff !== null, loggedOut: cikis === '1' });
+  if (screen.kind === 'me') redirect('/me');
 
   const [config, t] = await Promise.all([readAppConfig(), getMessages(authMessages)]);
-  const clientId = c && CLIENT_ID_PATTERN.test(c) ? c : null;
 
   return (
     <main className="grid min-h-dvh grid-rows-[1fr_auto] gap-6 px-4 py-8">
@@ -49,7 +54,11 @@ export default async function ClientLoginPage({
         </div>
         <Card>
           <CardContent>
-            <ClientLoginForm clientId={clientId} loggedOut={loggedOut} passwordless={sifre === '0'} />
+            {screen.kind === 'handoff' ? (
+              <HandoffSignIn clientId={screen.clientId} />
+            ) : (
+              <NewCodeNotice clientId={screen.clientId} loggedOut={screen.loggedOut} />
+            )}
           </CardContent>
         </Card>
       </div>

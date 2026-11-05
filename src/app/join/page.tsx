@@ -9,21 +9,24 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { LocaleSwitch } from '@/i18n/locale-switch';
 import { authMessages } from '@/i18n/messages/auth';
 import { getMessages } from '@/i18n/server';
-import { clientManifestHref } from '@/lib/client-manifest';
 import { canSetPassword } from '@/lib/client-status';
 import { readAppConfig } from '@/lib/config';
 import { CLIENT_ID_PATTERN } from '@/lib/schemas/client';
-import { readClientSession, sessionClient } from '@/lib/session';
+import { clientManifestLink, readClientSession, sessionClient } from '@/lib/session';
 import { ownText } from '@/lib/own-text';
 import { JoinForm } from './join-form';
 import { JoinPasswordStep } from './password-step';
 import { PasswordLoginLink } from './password-login-link';
 import { JoinStepLabel } from './step-label';
 
-/** Davetin danışanı biliniyorsa manifest onun kimliğiyle (`lib/client-manifest.ts`): katılırken eklenen uygulama onu tanır. */
+/**
+ * Davetin danışanı biliniyorsa manifest onun kimliğiyle (`lib/client-manifest.ts`): katılırken eklenen uygulama onu tanır.
+ * Kod kullanılıp oturum açıldıktan sonra (yükleme adımı) bağlantı aktarım anahtarını da taşır: iPhone'da ana ekrana
+ * eklenen uygulama ilk açılışta kendiliğinden girer.
+ */
 export async function generateMetadata({ searchParams }: { searchParams: Promise<{ c?: string }> }): Promise<Metadata> {
   const [{ c }, t] = await Promise.all([searchParams, getMessages(authMessages)]);
-  return { title: t.join.title, manifest: clientManifestHref(c) };
+  return { title: t.join.title, manifest: await clientManifestLink(c ?? null) };
 }
 
 /**

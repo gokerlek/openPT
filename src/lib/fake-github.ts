@@ -238,12 +238,14 @@ export function sessionStore(
 /**
  * Danışan akışlarının GitHub işleri. `logs` günlüğe yazılanlar, `indexInvalidations` önbellek düşürmeleri.
  * Giriş özeti (`readLoginGate`) Next'in veri önbelleği gibi: ilk okumayı saklar, o danışanın kaydı ya da
- * `auth.json`'u yazılınca düşer (gerçek depo: `auth-<id>` etiketi).
+ * `auth.json`'u yazılınca düşer (gerçek depo: `auth-<id>` etiketi). Kullanılmış aktarım anahtarları
+ * (`readHandoffCached`) da öyle: `handoff.json` yazılınca ya da repo silinince düşer (`handoff-<id>`).
  */
 export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.secret, { kdf = 1 }: { kdf?: KdfVersion } = {}) {
   const logs: string[] = [];
   let indexInvalidations = 0;
   const gates = new Map<string, LoginGate>();
+  const handoffs = new Map<string, StoredFile | null>();
   const store: ClientStore = {
     secret,
     // Testler hızlı (ilk) özet sürümüyle; güncel sürümün ayarı `client-auth.test.ts`'te sabit.
@@ -274,6 +276,15 @@ export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.
       }
       return structuredClone(gates.get(id) as LoginGate);
     },
+    readHandoff: (id) => gh.read(clientRepo(id), 'handoff.json'),
+    readHandoffCached: async (id) => {
+      if (!handoffs.has(id)) handoffs.set(id, await gh.read(clientRepo(id), 'handoff.json'));
+      return structuredClone(handoffs.get(id) ?? null);
+    },
+    writeHandoff: async (id, log, sha, message) => {
+      await gh.write(clientRepo(id), 'handoff.json', log, { sha, message });
+      handoffs.delete(id);
+    },
     readIndex: () => gh.read(APP_REPO, INDEX_PATH),
     writeIndex: async (items, sha, message) => {
       await gh.write(APP_REPO, INDEX_PATH, items, { sha, message });
@@ -284,6 +295,7 @@ export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.
     deleteRepo: async (id) => {
       await gh.deleteRepo(clientRepo(id));
       gates.delete(id);
+      handoffs.delete(id);
     },
     log: (message) => {
       logs.push(message);

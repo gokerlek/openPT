@@ -3,15 +3,16 @@ import { DEFAULT_LOCALE, type Locale } from '../i18n/locale.ts';
 import { authMessages } from '../i18n/messages/auth/index.ts';
 import { langConfig } from '../i18n/valibot.ts';
 import { INVITE_CODE_LENGTH, normalizeInviteCode, PASSWORD_MAX_LENGTH } from './client-status.ts';
-import type { loginWithPassword, redeemInvite, setClientPassword } from './clients-core.ts';
+import type { consumeHandoff, loginWithPassword, redeemInvite, setClientPassword } from './clients-core.ts';
 import { describeError } from './github/errors.ts';
+import type { Handoff } from './handoff.ts';
 import { passwordProblem } from './password-rules.ts';
 import { setPasswordSchema } from './schemas/auth.ts';
 import { clientIdSchema } from './schemas/client.ts';
 import type { ClientSession } from './session-core.ts';
 
 /**
- * Danışan giriş uçlarının ince çekirdeği (SPEC §5): `/api/join`, `/api/giris`, `/api/me/password`.
+ * Danışan giriş uçlarının ince çekirdeği (SPEC §5): `/api/join`, `/api/giris/aktarim`, `/api/giris`, `/api/me/password`.
  * Uçlar yalnız isteği okuyup buraya verir ve sonucu yanıta çevirir; kararlar (tek tip yanıt,
  * bilinmeyen kimliğin GitHub'a gitmemesi, oturumun taşıdığı alanlar, köken denetimi) burada ve test
  * edilir. Şifre ne yanıta ne günlüğe yazılır.
@@ -104,6 +105,53 @@ export async function joinRoute(
   } catch (error) {
     // GitHub'a ulaşılamadı ya da istek sınırı doldu: "kod yanlış" denmez. Kod günlüğe yazılmaz.
     deps.log(`[katil] ${clientId}: ${describeError(error)}`);
+    return { status: 502, body: { error: t.unavailable } };
+  }
+}
+
+/* --- /api/giris/aktarim --- */
+
+const handoffBody = v.object({ clientId: v.string(), token: v.string() });
+
+/**
+ * Aktarım anahtarıyla giriş (SPEC §5): ana ekran uygulamasının ilk açılışında `/giris` sayfası adresteki anahtarı buraya
+ * yollar. Aynı danışanın oturumu zaten açıksa (Android'de uygulama tarayıcının çerezini paylaşır) anahtar harcanmaz.
+ * Değilse anahtar doğrulanır (biçim, imza, amaç, süre, kimlik; GitHub'a gitmeden), listede olmayan kimlik GitHub'a gitmez,
+ * sonra anahtar tek kez kullanılır (kuşak kayıttakiyle aynı, danışan aktif; `consumeHandoff`) ve oturum anahtardaki
+ * kuşakla açılır. Geçersiz, kullanılmış ya da kapatılmış anahtar aynı yanıtı alır: "antrenöründen yeni kare kod iste".
+ * GitHub'a ulaşılamazsa 502 (anahtar harcanmamış kalır). Anahtar ne yanıta ne günlüğe yazılır.
+ */
+export async function handoffRoute(
+  deps: {
+    /** İsteğin danışan oturumu (yalnız imzayla okunmuş); yoksa null. */
+    session: ClientSession | null;
+    readToken(token: string, clientId: string): Promise<Handoff | null>;
+    isKnownClient(id: string): Promise<boolean>;
+    consume(handoff: Handoff): ReturnType<typeof consumeHandoff>;
+    createSession: CreateSession;
+    log: Log;
+    /** Yanıt mesajlarının dili (`localeFromRequest`); yoksa Türkçe. */
+    locale?: Locale;
+  },
+  input: unknown,
+): Promise<RouteResult> {
+  const t = authMessages(deps.locale ?? DEFAULT_LOCALE).routes;
+  const body = v.safeParse(handoffBody, input);
+  if (!body.success || !v.is(clientIdSchema, body.output.clientId)) return { status: 400, body: { error: t.invalidRequest } };
+  const { clientId, token } = body.output;
+  if (deps.session?.clientId === clientId) return { status: 200, body: { ok: true } };
+  const gone = { status: 410, body: { error: t.handoffGone } };
+  const handoff = await deps.readToken(token, clientId);
+  if (!handoff) return gone;
+  try {
+    if (!(await deps.isKnownClient(clientId))) return gone;
+    const result = await deps.consume(handoff);
+    if (!result.ok) return gone;
+    await deps.createSession({ role: 'client', clientId, accessVersion: handoff.accessVersion });
+    return { status: 200, body: { ok: true } };
+  } catch (error) {
+    // GitHub'a ulaşılamadı: "yeni kare kod iste" denmez, danışan yeniden dener. Anahtar günlüğe yazılmaz.
+    deps.log(`[aktarim] ${clientId}: ${describeError(error)}`);
     return { status: 502, body: { error: t.unavailable } };
   }
 }

@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { decodeJwt, SignJWT } from 'jose';
 import { deleteClient, issueInvite, redeemInvite, revokeAccess, updateClient } from './clients-core.ts';
 import {
@@ -19,7 +20,9 @@ import { LOGIN_CODE_MAX_PER_HOUR, LOGIN_CODE_MIN_INTERVAL_SECONDS, LOGIN_CODE_TT
 import {
   CLIENT_COOKIE,
   CLIENT_SESSION_DAYS,
+  clientManifestLink,
   consumeOtp,
+  createHandoffToken,
   createSession,
   endSession,
   issueLoginCode,
@@ -27,6 +30,7 @@ import {
   PT_COOKIE,
   readAnySession,
   readClientSession,
+  readHandoffToken,
   readPtSession,
   refreshClientSession,
   refreshesClientSession,
@@ -455,6 +459,99 @@ describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)'
     ] as const) {
       assert.equal(refreshesClientSession(method, path), false, `${method} ${path}`);
     }
+  });
+});
+
+describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer', () => {
+  const DAY = 24 * 60 * 60;
+  const ID = 'c_abc12345';
+  const world = () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    return { gh, clock, store: (browser = fakeBrowser(), env = TEST_ENV) => sessionStore(gh, clock, browser, undefined, env) };
+  };
+
+  test('imzalı, amacı "handoff"; kimlik, kuşak, rastgele nonce ve 7 gün taşır', async () => {
+    const { clock, store } = world();
+    const token = await createHandoffToken(store(), { clientId: ID, accessVersion: 3 });
+    assert.match(token, /^[\w-]+\.[\w-]+\.[\w-]+$/);
+    const payload = decodeJwt(token);
+    assert.equal(payload.purpose, 'handoff');
+    assert.equal('role' in payload, false, 'oturum değil');
+    assert.equal((payload.exp ?? 0) - (payload.iat ?? 0), 7 * DAY);
+    assert.match(String(payload.nonce), /^[A-Za-z0-9_-]{22}$/);
+    assert.deepEqual(await readHandoffToken(store(), token, ID), {
+      clientId: ID,
+      accessVersion: 3,
+      // Nonce'un kendisi dışarı çıkmaz: yalnız özeti (tek kullanım listesi ve önbelleği bununla).
+      digest: createHash('sha256').update(String(payload.nonce)).digest('base64url'),
+      expiresAt: new Date(clock.now().getTime() + 7 * DAY * 1000).toISOString(),
+    });
+    const other = decodeJwt(await createHandoffToken(store(), { clientId: ID, accessVersion: 3 }));
+    assert.notEqual(other.nonce, payload.nonce, 'her anahtarın kendi nonce\'u');
+  });
+
+  test('süresi dolmuş, başka kimliğin, başka sırla imzalanmış ya da bozuk anahtar okunmaz', async () => {
+    const { clock, store } = world();
+    const token = await createHandoffToken(store(), { clientId: ID, accessVersion: 1 });
+    assert.equal(await readHandoffToken(store(), token, 'c_baska123'), null, 'başka kimlik');
+    assert.equal(await readHandoffToken(store(fakeBrowser(), { ...TEST_ENV, secret: 'baska-bir-sir-0123456789abcdef' }), token, ID), null, 'başka sır');
+    const [head, body, signature] = token.split('.');
+    const forged = Buffer.from(JSON.stringify({ ...decodeJwt(token), clientId: 'c_baska123' })).toString('base64url');
+    for (const bad of ['', 'bozuk', `${token}x`, `${head}.${forged}.${signature}`, `${head}.${body}`, `${'a'.repeat(600)}.${body}.${signature}`]) {
+      assert.equal(await readHandoffToken(store(), bad, ID), null, bad.slice(0, 20));
+    }
+    clock.advance(7 * DAY - 1);
+    assert.notEqual(await readHandoffToken(store(), token, ID), null, 'son saniye');
+    clock.advance(1);
+    assert.equal(await readHandoffToken(store(), token, ID), null, '7 gün doldu');
+  });
+
+  test('amaçlar karışmaz: oturum çerezi anahtar, anahtar oturum çerezi olarak geçmez', async () => {
+    const { clock, store } = world();
+    const browser = fakeBrowser();
+    await createSession(store(browser), { role: 'client', clientId: ID, accessVersion: 1 });
+    assert.equal(await readHandoffToken(store(), browser.values.get(CLIENT_COOKIE) ?? '', ID), null);
+
+    const token = await createHandoffToken(store(), { clientId: ID, accessVersion: 1 });
+    clock.advance(2 * DAY);
+    for (const name of [CLIENT_COOKIE, PT_COOKIE]) {
+      const jar = fakeBrowser({ [name]: token });
+      assert.equal(await readClientSession(store(jar)), null, name);
+      assert.equal(await readPtSession(store(jar)), null, name);
+      assert.equal(await refreshClientSession(store(jar)), false, name);
+      assert.equal(jar.sets.length, 0, name);
+    }
+    const key = new TextEncoder().encode(TEST_ENV.secret);
+    const at = Math.floor(clock.now().getTime() / 1000);
+    const both = await new SignJWT({ purpose: 'handoff', role: 'client', clientId: ID, accessVersion: 1, nonce: 'a'.repeat(22) })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(at)
+      .setExpirationTime(at + DAY)
+      .sign(key);
+    assert.equal(await readHandoffToken(store(), both, ID), null, 'rol taşıyan yük anahtar değildir');
+  });
+
+  test('manifest bağlantısı anahtarı yalnız oturumu açık danışana ve yalnız kendi kimliğinde verir', async () => {
+    const { store } = world();
+    const anonymous = store();
+    assert.equal(await clientManifestLink(anonymous), '/manifest.webmanifest');
+    assert.equal(await clientManifestLink(anonymous, ID), `/manifest.webmanifest?c=${ID}`);
+
+    const pt = fakeBrowser();
+    await createSession(store(pt), { role: 'pt', via: 'github', subject: 'gokerlek' });
+    assert.equal(await clientManifestLink(store(pt), ID), `/manifest.webmanifest?c=${ID}`, 'PT oturumu anahtar almaz');
+
+    const browser = fakeBrowser();
+    await createSession(store(browser), { role: 'client', clientId: ID, accessVersion: 4 });
+    for (const href of [await clientManifestLink(store(browser)), await clientManifestLink(store(browser), ID)]) {
+      const match = /^\/manifest\.webmanifest\?c=c_abc12345&h=([\w.-]+)$/.exec(href);
+      assert.ok(match, href);
+      // Anahtar oturumun kuşağını taşır (kayıttakini değil): eski kuşaktaki oturumun anahtarı da açmaz.
+      assert.equal((await readHandoffToken(store(), match[1] ?? '', ID))?.accessVersion, 4);
+    }
+    assert.equal(await clientManifestLink(store(browser), 'c_baska123'), '/manifest.webmanifest?c=c_baska123', 'başka danışanın sayfası');
+    assert.equal(await clientManifestLink(store(browser), '<script>'), '/manifest.webmanifest');
   });
 });
 

@@ -91,7 +91,7 @@ const ALLOW: readonly { file: string; text: RegExp; reason: string }[] = [
   // önbellek (`unstable_cache`) ya da arka plan işi içinde yazılırlar (istek dili okunamaz).
   {
     file: 'src/lib/clients-core.ts',
-    text: /^(Danışan (güncellendi|durumu değişti|silindi|giriş yaptı|şifre belirledi)|Yeni davet kodu|Davet kullanıldı|Kare kodla girildi: eski şifre geçersiz|Danışanın erişimi kapatıldı|Şifreyle giriş (denendi|yapıldı)|Şifre girişi kapandı: çok sayıda yanlış deneme|Sağlık verisi onayı (verildi|geri çekildi))$/,
+    text: /^(Danışan (güncellendi|durumu değişti|silindi|giriş yaptı|şifre belirledi)|Yeni davet kodu|Davet kullanıldı|Kare kodla girildi: eski şifre geçersiz|Danışanın erişimi kapatıldı|Aktarım anahtarı kullanıldı|Şifreyle giriş (denendi|yapıldı)|Şifre girişi kapandı: çok sayıda yanlış deneme|Sağlık verisi onayı (verildi|geri çekildi))$/,
     reason: 'veri reposu commit mesajı',
   },
   { file: 'src/lib/clients.ts', text: /^(Danışan kaydı oluşturuldu|Danışan eklendi)$/, reason: 'veri reposu commit mesajı' },

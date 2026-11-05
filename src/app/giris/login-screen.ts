@@ -1,72 +1,45 @@
-import { DEFAULT_LOCALE, type Locale } from '../../i18n/locale.ts';
-import { authMessages } from '../../i18n/messages/auth/index.ts';
-
 /**
- * `/giris` ekranının kararı ve metinleri (SPEC §5) — saf, testli (`login-screen.test.ts`).
+ * `/giris` ekranının kararı (SPEC §5) — saf, testli (`login-screen.test.ts`). Şifre yok; sayfanın üç işi var:
  *
- * Kimlik adresten (`?c=`), yoksa telefonda saklanandan; ikisi de yoksa bağlantı istenir. Çıkıştan
- * sonra (`?cikis=1`) sayfa, çıkış onayının söylediğiyle aynı şeyi söyler: şifresi olan danışana
- * "şifreni yaz", şifresi olmayana (`&sifre=0`) yeni kare kod gerektiği; şifre kutusu hiç çıkmaz.
- * Şifre bilgisi yalnız çıkış yönlendirmesinden gelir (oturumlu istekte danışanın kendi kaydından):
- * sayfa kimliksiz ziyarette hesabın durumunu sunucudan okumaz, giriş ucunun tek tip yanıtı gibi
- * bir hesabın şifresi olup olmadığını dışarıya söylemez.
+ * - Açık oturum doğrudan programa (`/me`): ana ekran uygulaması da buradan açılır. Oturum yalnız imzayla okunur;
+ *   kaydın hâlâ geçerli olup olmadığına `/me` bakar, geçersizse nedeniyle `/join`'e gönderir (döngü yok). Eski
+ *   yüklemelerin anahtarsız açılış adresi (`/giris?c=<kimlik>`) böylece çalışmaya devam eder.
+ * - Oturum yoksa (ya da başka danışanınsa) adresteki aktarım anahtarı (`&h=`, imzası, amacı, süresi ve kimliği sayfada
+ *   doğrulanmış) kullanılır: sayfa onu `/api/giris/aktarim`'a yollar, uç harcar ve oturum açar (`handoffRoute`).
+ * - Kimse girişli değilse ve anahtar yoksa ya da geçersizse: "antrenöründen yeni kare kod iste", kodu elle girme
+ *   bağlantısıyla (`/join?c=`). Çıkıştan hemen sonra (`?cikis=1`) ne programa geçilir ne anahtar kullanılır.
  */
 
-/** Türkçe metinler (eski çağrılar ve testler); arayüz `loginScreen`'in `locale`'ini ve `authMessages(locale).loginScreen`'i kullanır. */
-export const LOGGED_OUT_NOTICE = authMessages('tr').loginScreen.loggedOutNotice;
-export const NO_PASSWORD_TITLE = authMessages('tr').loginScreen.noPasswordTitle;
-export const NO_PASSWORD_NOTICE = authMessages('tr').loginScreen.noPasswordNotice;
-
 export type LoginScreen =
-  /** Telefonda saklanan kimlik henüz okunmadı (ilk çizim). */
-  | { kind: 'loading' }
-  /** Kimlik yok: bağlantıyı aç ya da kare kod iste. */
-  | { kind: 'no-id' }
-  /** Çıkış yaptı ve şifresi yok: yalnız yeni kare kod açar, şifre kutusu yok. */
-  | { kind: 'no-password' }
-  | { kind: 'password'; clientId: string; notice: string | null };
+  | { kind: 'me' }
+  /** Anahtar geçerli görünüyor: istemci ucu çağırır, tek kullanım ve kuşak orada denetlenir. */
+  | { kind: 'handoff'; clientId: string }
+  | { kind: 'new-code'; clientId: string | null; loggedOut: boolean };
 
 export function loginScreen({
   clientId,
-  remembered,
+  session,
+  handoff,
   loggedOut,
-  passwordless,
-  locale = DEFAULT_LOCALE,
 }: {
-  /** Adresteki (doğrulanmış) kimlik. */
+  /** Adresteki (biçimi doğrulanmış) kimlik. */
   clientId: string | null;
-  /** Telefonda saklanan: `undefined` henüz okunmadı. */
-  remembered: string | null | undefined;
+  /** İmzası geçerli danışan oturumu (kayıt okunmadan). */
+  session: { clientId: string } | null;
+  /** Adresteki anahtar bu kimlik için imzası, amacı ve süresiyle geçerli mi. */
+  handoff: boolean;
   loggedOut: boolean;
-  /** Çıkış yönlendirmesi "şifresi yok" dedi (`sifre=0`). */
-  passwordless: boolean;
-  /** Bilgi satırının dili; yoksa Türkçe. */
-  locale?: Locale;
 }): LoginScreen {
-  if (loggedOut && passwordless) return { kind: 'no-password' };
-  const id = clientId ?? remembered;
-  if (id === undefined) return { kind: 'loading' };
-  if (id === null) return { kind: 'no-id' };
-  return { kind: 'password', clientId: id, notice: loggedOut ? authMessages(locale).loginScreen.loggedOutNotice : null };
+  if (loggedOut) return { kind: 'new-code', clientId, loggedOut: true };
+  if (session && (session.clientId === clientId || !clientId || !handoff)) return { kind: 'me' };
+  if (clientId && handoff) return { kind: 'handoff', clientId };
+  return { kind: 'new-code', clientId, loggedOut: false };
 }
 
-/**
- * Danışanın çıkıştan sonra gideceği adres. `password`: oturumdaki kaydın açan bir şifresi var mı
- * (`hasPassword`); okunamadıysa null ve adres şifre bilgisi taşımaz (sayfa şifre kutusunu gösterir).
- */
-export function logoutPath(clientId: string | null, password: boolean | null): string {
+/** Danışanın çıkıştan sonra gideceği adres: kimlik, kodu elle girme bağlantısı için. */
+export function logoutPath(clientId: string | null): string {
   const params = new URLSearchParams();
   if (clientId) params.set('c', clientId);
   params.set('cikis', '1');
-  if (password === false) params.set('sifre', '0');
   return `/giris?${params.toString()}`;
-}
-
-/**
- * Açık oturumla gelen giriş atlanır, doğrudan programa: ana ekrandaki danışan uygulaması `/giris?c=<kimlik>` ile
- * açılır (`lib/client-manifest.ts`), oturum varsa danışan girişi görmez. Çıkıştan hemen sonra (`?cikis=1`)
- * atlanmaz. Kaydın hâlâ geçerli olup olmadığına `/me` bakar: geçersizse nedeniyle `/join`'e (döngü yok).
- */
-export function signedInRedirect({ signedIn, loggedOut }: { signedIn: boolean; loggedOut: boolean }): '/me' | null {
-  return signedIn && !loggedOut ? '/me' : null;
 }

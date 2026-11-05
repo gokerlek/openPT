@@ -1,6 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clientIdParam, clientManifest, clientManifestHref } from './client-manifest.ts';
+import { clientIdParam, clientManifest, clientManifestHref, clientStartPath } from './client-manifest.ts';
+
+const TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJwdXJwb3NlIjoiaGFuZG9mZiJ9.c2lnbmF0dXJl';
 
 describe('danışan manifest’i danışanı tanır', () => {
   test('kimlik yalnız geçerliyse alınır; değilse yok sayılır', () => {
@@ -26,6 +28,20 @@ describe('danışan manifest’i danışanı tanır', () => {
   test('başlangıç: kimlik varsa kimlikli giriş (oturum varsa oradan programa), yoksa /me', () => {
     assert.equal(clientManifest({ appName: 'openPT', clientId: 'c_abc123' }).start_url, '/giris?c=c_abc123');
     assert.equal(clientManifest({ appName: 'openPT', clientId: null }).start_url, '/me');
+  });
+
+  test('aktarım anahtarı yalnız kimlikle ve biçimi geçerliyse bağlantıya ve açılış adresine girer', () => {
+    assert.equal(clientManifestHref('c_abc123', TOKEN), `/manifest.webmanifest?c=c_abc123&h=${TOKEN}`);
+    assert.equal(clientManifestHref('c_abc123', null), '/manifest.webmanifest?c=c_abc123');
+    assert.equal(clientManifestHref(null, TOKEN), '/manifest.webmanifest', 'kimliksiz anahtar yok');
+    assert.equal(clientManifestHref('c_abc123', 'a.b.c&x=1'), '/manifest.webmanifest?c=c_abc123');
+    assert.equal(clientStartPath('c_abc123', TOKEN), `/giris?c=c_abc123&h=${TOKEN}`);
+    assert.equal(clientStartPath('c_abc123'), '/giris?c=c_abc123');
+    const withToken = clientManifest({ appName: 'openPT', clientId: 'c_abc123', handoff: TOKEN });
+    assert.equal(withToken.start_url, `/giris?c=c_abc123&h=${TOKEN}`);
+    assert.equal(withToken.id, '/', 'eski yüklemeler aynı uygulama sayılır');
+    assert.equal(clientManifest({ appName: 'openPT', clientId: null, handoff: TOKEN }).start_url, '/me');
+    assert.equal(clientManifest({ appName: 'openPT', clientId: 'c_abc123', handoff: '<x>' }).start_url, '/giris?c=c_abc123');
   });
 
   test('ad, kapsam ve simgeler kimlikten bağımsız; başka kişisel veri yok', () => {
