@@ -18,6 +18,8 @@ const tr = {
     invalidRequest: 'İstek geçersiz.',
     /** Aktarım anahtarı geçersiz, kullanılmış ya da kapatılmış (`/api/giris/aktarim`). */
     handoffGone: 'Bu giriş bağlantısı artık geçerli değil. Antrenöründen yeni bir kare kod iste.',
+    /** Oturum yokken oturum gerektiren giriş ucu (`/api/giris/baglanti`). */
+    signedOut: 'Bu telefonda oturumun açık değil.',
     codeLength: (length: number) => `Kod ${length} haneli olmalı.`,
     /** Kare kodla giriş reddedilince (nedene göre); `none` bilinmeyen kimlik ve davetsiz danışan için de. */
     join: {

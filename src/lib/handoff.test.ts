@@ -6,6 +6,7 @@ import {
   HANDOFF_TTL_DAYS,
   handoffRejection,
   isHandoffToken,
+  mintsHandoff,
   parseHandoffLog,
   signOutHandoffs,
   spendHandoff,
@@ -78,9 +79,29 @@ describe('kullanılmış aktarım anahtarları (handoff.json): tek kullanım, s�
     assert.deepEqual(parseHandoffLog({ content: { notBefore: 'dun', used: [] }, sha: 'x' }), null);
   });
 
-  test('iki süre: manifest anahtarı 7 gün, ekranda görünen bağlantınınki 15 dk', () => {
-    assert.equal(HANDOFF_TTL_DAYS, 7);
+  test('iki süre: manifest anahtarı 2 gün, başka tarayıcıda açma bağlantısınınki 15 dk', () => {
+    assert.equal(HANDOFF_TTL_DAYS, 2);
     assert.equal(HANDOFF_LINK_TTL_MINUTES, 15);
+  });
+
+  test('manifest anahtarı yalnız ana ekran uygulaması çerezi paylaşmayan Apple WebKit tarayıcılarına', () => {
+    const UA = {
+      iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+      ipadDesktop: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+      criOS: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+      fxiOS: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15',
+      edgiOS: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 EdgiOS/131.0.2903.68 Mobile/15E148 Safari/605.1.15',
+      android: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      samsung: 'Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36',
+      macChrome: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      macEdge: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70',
+      windowsChrome: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      firefoxMac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0',
+    };
+    for (const name of ['iphone', 'ipadDesktop', 'criOS', 'fxiOS', 'edgiOS'] as const) assert.equal(mintsHandoff(UA[name]), true, name);
+    for (const name of ['android', 'samsung', 'macChrome', 'macEdge', 'windowsChrome', 'firefoxMac'] as const) assert.equal(mintsHandoff(UA[name]), false, name);
+    assert.equal(mintsHandoff(null), false);
+    assert.equal(mintsHandoff(''), false);
   });
 
   test('adresten gelen anahtar yalnız JWT biçiminde ve üst sınırın altındaysa', () => {

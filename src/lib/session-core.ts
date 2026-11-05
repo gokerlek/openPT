@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import { clientIdParam, clientManifestHref } from './client-manifest.ts';
 import { clientSessionValid } from './client-status.ts';
 import { GithubError, writeToFreshRepo } from './github/errors.ts';
-import { HANDOFF_NONCE_PATTERN, handoffSeconds, isHandoffToken, type Handoff, type HandoffUse } from './handoff.ts';
+import { HANDOFF_NONCE_PATTERN, handoffSeconds, isHandoffToken, mintsHandoff, type Handoff, type HandoffUse } from './handoff.ts';
 import {
   beginLoginCodeAttempt,
   finishLoginCodeAttempt,
@@ -26,6 +26,7 @@ import {
   PT_COOKIE,
   refreshClientSession,
   refreshesClientSession,
+  securityHeaders,
   SESSION_DAYS,
   sessionSeconds,
   signToken as sign,
@@ -58,6 +59,7 @@ export {
   PT_COOKIE,
   refreshClientSession,
   refreshesClientSession,
+  securityHeaders,
   SESSION_DAYS,
 };
 
@@ -226,14 +228,16 @@ export async function readHandoffToken(store: TokenClock, token: string, clientI
 }
 
 /**
- * Danışan sayfasının manifest bağlantısı (`client-manifest.ts`). Anahtar yalnız oturumu açık danışana ve yalnız kendi
- * kimliğinde verilir: `requested` verilmezse oturumun kimliği (`/me`), verilirse adresteki kimlik (`/join?c=`) ve ancak
- * oturumunkiyle aynıysa. Oturum burada yalnız imzayla okunur; kuşak anahtarın içinde, kullanılırken kayıtla denetlenir.
+ * Danışan sayfasının manifest bağlantısı (`client-manifest.ts`). Anahtar yalnız oturumu açık danışana, yalnız kendi
+ * kimliğinde ve yalnız ana ekran uygulaması çerezi paylaşmayan Apple WebKit tarayıcısına verilir (`mintsHandoff`;
+ * kullanıcı aracısı `userAgent`): `requested` verilmezse oturumun kimliği (`/me`), verilirse adresteki kimlik
+ * (`/join?c=`) ve ancak oturumunkiyle aynıysa. Oturum burada yalnız imzayla okunur; kuşak anahtarın içinde, kullanılırken
+ * kayıtla denetlenir.
  */
-export async function clientManifestLink(store: CookieStore, requested?: string | null): Promise<string> {
+export async function clientManifestLink(store: CookieStore, requested: string | null | undefined, userAgent: string | null): Promise<string> {
   const session = await readClientSession(store);
   const id = requested === undefined ? (session?.clientId ?? null) : clientIdParam(requested);
-  if (!session || !id || session.clientId !== id) return clientManifestHref(id);
+  if (!session || !id || session.clientId !== id || !mintsHandoff(userAgent)) return clientManifestHref(id);
   return clientManifestHref(id, await createHandoffToken(store, session));
 }
 

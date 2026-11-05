@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clientLogout, handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
+import { clientLogout, handoffLinkRoute, handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
 import { consumeHandoff, endHandoffs, issueInvite, redeemInvite, revokeAccess } from './clients-core.ts';
 import { GithubError } from './github/errors.ts';
 import { APP_REPO, clientRepo, clientStore, fakeBrowser, fakeClock, fakeGithub, INDEX_PATH, seedClient, sessionStore } from './fake-github.ts';
@@ -189,6 +189,38 @@ describe('/api/giris/aktarim çekirdeği: ana ekran uygulamasının ilk açılı
     for (const body of [null, 'x', {}, { clientId: client.id }, { clientId: '../app', token }, { clientId: client.id, token: 5 }]) {
       assert.equal((await w.route(null, body)).status, 400, JSON.stringify(body));
     }
+  });
+});
+
+describe('/api/giris/baglanti: "Safari\'de / Chrome\'da aç" anahtarı sayfada durmaz, dokununca istenir', () => {
+  test('oturum yoksa 401; varsa 15 dk\'lık anahtarlı giriş yolu (yanıt önbelleğe girmez)', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const tokens = sessionStore(gh, clock, fakeBrowser());
+    const mint = (session: ClientSession) => createHandoffToken(tokens, session, 'link');
+    assert.equal((await handoffLinkRoute({ session: null, mint })).status, 401);
+    const result = await handoffLinkRoute({ session: { role: 'client', clientId: 'c_abc12345', accessVersion: 3 }, mint });
+    assert.equal(result.status, 200);
+    const match = /^\/giris\?c=c_abc12345&h=([\w.-]+)$/.exec(String(result.body.path));
+    assert.ok(match, String(result.body.path));
+    const handoff = await readHandoffToken(tokens, match[1] ?? '', 'c_abc12345');
+    assert.equal(handoff?.accessVersion, 3);
+    assert.equal(Date.parse(handoff?.expiresAt ?? '') - Date.parse(handoff?.issuedAt ?? ''), 15 * 60 * 1000);
+  });
+
+  test('sayfalar ekranda görünen bağlantıya anahtar koymaz; uç yalnız POST ve köken denetimli', () => {
+    const root = join(import.meta.dirname, '..', '..');
+    for (const file of ['src/app/me/(sekmeler)/page.tsx', 'src/app/join/page.tsx', 'src/app/join/install-step.tsx']) {
+      const source = readFileSync(join(root, file), 'utf8');
+      assert.doesNotMatch(source, /createHandoffToken|handoffPath/, file);
+    }
+    const helper = readFileSync(join(root, 'src/components/install/install-helper.tsx'), 'utf8');
+    assert.match(helper, /fetchJson<\{ path: string \}>\('\/api\/giris\/baglanti', \{ method: 'POST'/);
+    assert.doesNotMatch(helper, /handoffPath=\{|createHandoffToken/);
+    const route = readFileSync(join(root, 'src/app/api/giris/baglanti/route.ts'), 'utf8');
+    assert.match(route, /export async function POST\(/);
+    assert.doesNotMatch(route, /export (async )?function (GET|PUT|PATCH|DELETE)\b/);
+    assert.match(route, /postGuard\(request\.headers, origin\(request\), locale\)/);
   });
 });
 

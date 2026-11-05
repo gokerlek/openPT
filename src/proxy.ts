@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { localeFromRequest } from './i18n/locale';
 import { shellMessages } from './i18n/messages/shell';
 import { environmentStatus } from './lib/installation/readiness';
-import { refreshClientSession, refreshesClientSession } from './lib/session-token';
+import { refreshClientSession, refreshesClientSession, securityHeaders } from './lib/session-token';
 import { PATH_HEADER } from '@/lib/navigation';
 
 /**
@@ -12,7 +12,7 @@ import { PATH_HEADER } from '@/lib/navigation';
  *
  * Danışan sayfalarının GET'inde kayan oturumu yeniler (`refreshClientSession`, SPEC §5): Server Component çerez
  * yazamaz, proxy yazar. Yalnız imza ve yaş denetlenir (GitHub'a gidilmez); yetki yine sayfalarda, kayıtla.
- * Yenileme düşerse sayfa yine açılır.
+ * Yenileme düşerse sayfa yine açılır. Güvenlik başlıkları (`securityHeaders`): `/giris` Referer göndermez.
  */
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -25,6 +25,7 @@ export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set(PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
   const response = NextResponse.next({ request: { headers } });
+  for (const [name, value] of Object.entries(securityHeaders(path))) response.headers.set(name, value);
   const secret = process.env.AUTH_SECRET;
   if (secret && refreshesClientSession(request.method, path)) {
     await refreshClientSession({

@@ -13,6 +13,7 @@ const en: Shape<typeof tr> = {
     unavailable: "Can't sign in right now. Try again in a moment.",
     invalidRequest: 'Invalid request.',
     handoffGone: "This sign-in link isn't valid anymore. Ask your trainer for a new QR code.",
+    signedOut: "You're not signed in on this phone.",
     codeLength: (length: number) => `The code must be ${length} digits.`,
     join: {
       invalid: "That code is wrong. Check the code your trainer gave you.",

@@ -96,6 +96,14 @@ export function refreshesClientSession(method: string, path: string): boolean {
   return method === 'GET' && (path === '/me' || path.startsWith('/me/'));
 }
 
+/**
+ * Proxy'nin yanıta eklediği güvenlik başlıkları. `/giris`'in adresi aktarım anahtarı taşıyabilir: sayfa hiçbir isteğe
+ * `Referer` göndermez (metadata'daki `referrer` akışta geç gelebilir, başlık ilk bayttan geçerli).
+ */
+export function securityHeaders(path: string): Record<string, string> {
+  return path === '/giris' ? { 'Referrer-Policy': 'no-referrer' } : {};
+}
+
 /** Proxy'nin isteği ve yanıtı: çerez istekten okunur, yanıta yazılır. */
 export type RefreshStore = {
   cookies: Pick<CookieJar, 'get' | 'set'>;

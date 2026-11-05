@@ -14,13 +14,18 @@ import * as v from 'valibot';
  * Aynı dosya danışanın son çıkış anını da tutar (`notBefore`): o andan önce üretilmiş anahtar açmaz, çıkış ana ekran
  * uygulamasının henüz kullanılmamış anahtarını da kapatır. "Erişimi kapat" bunu kuşakla yapar.
  *
- * İki süre: manifest'in açılış adresindeki anahtar (kullanıcı görmez) 7 gün; ekranda görünen "Safari'de / Chrome'da aç"
- * bağlantısındaki 15 dk.
+ * İki süre: manifest'in açılış adresindeki anahtar (kullanıcı görmez) 2 gün; "Safari'de / Chrome'da aç" düğmesinin
+ * dokununca istediği anahtar 15 dk (`/api/giris/baglanti`; sayfanın HTML'inde durmaz).
+ *
+ * Manifest anahtarı yalnız ana ekran uygulaması tarayıcının çerezini paylaşmayan Apple WebKit tarayıcılarına üretilir
+ * (`mintsHandoff`): iPhone, iPad (masaüstü kullanıcı aracısıyla), Mac Safari "Dock'a Ekle". Android ve masaüstü
+ * Chrome/Edge'de uygulama çerezi paylaşır, anahtar gereksizdir; üretilmez ki adrese, sunucu günlüğüne ve (Android'de)
+ * Google'ın WebAPK sunucusuna girmesin.
  */
 
 /** Manifest anahtarı (ana ekran uygulamasının açılış adresi; görünmez). */
-export const HANDOFF_TTL_DAYS = 7;
-/** Ekranda görünen bağlantının anahtarı (başka tarayıcıda aç; yalnız açma bağlantısında, kopyalanan adreste yok). */
+export const HANDOFF_TTL_DAYS = 2;
+/** "Safari'de / Chrome'da aç"ın anahtarı (dokununca istenir; kopyalanan adreste yok). */
 export const HANDOFF_LINK_TTL_MINUTES = 15;
 export type HandoffUse = 'manifest' | 'link';
 
@@ -40,6 +45,18 @@ const HANDOFF_TOKEN_MAX_LENGTH = 512;
 
 /** İmzası, amacı, süresi ve kimliği doğrulanmış anahtarın içi (`readHandoffToken`); nonce yerine özeti. */
 export type Handoff = { clientId: string; accessVersion: number; digest: string; issuedAt: string; expiresAt: string };
+
+/**
+ * Bu tarayıcıya manifest anahtarı gerekir mi: kullanıcı aracısında `AppleWebKit` ve `iPhone|iPad|iPod|Macintosh` var,
+ * `Android`, `Chrome/` ve `Edg/` yok. iPadOS Safari masaüstü (Macintosh) aracısı gönderir, Mac Safari "Dock'a Ekle"
+ * de çerezi paylaşmaz: ikisi de anahtar alır. iOS'taki Chrome/Firefox/Edge (`CriOS`, `FxiOS`, `EdgiOS`) WebKit'tir,
+ * `Chrome/` içermez: anahtar alır. Masaüstü Chrome ve Edge (Mac'te de) almaz.
+ */
+export function mintsHandoff(userAgent: string | null | undefined): boolean {
+  const ua = userAgent ?? '';
+  if (/Android/i.test(ua) || ua.includes('Chrome/') || ua.includes('Edg/')) return false;
+  return ua.includes('AppleWebKit') && /iPhone|iPad|iPod|Macintosh/.test(ua);
+}
 
 export function isHandoffToken(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.length <= HANDOFF_TOKEN_MAX_LENGTH && HANDOFF_TOKEN_PATTERN.test(value);

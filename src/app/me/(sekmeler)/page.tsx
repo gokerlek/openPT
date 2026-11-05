@@ -9,7 +9,6 @@ import { readAppConfig } from '@/lib/config';
 import { todayIn } from '@/lib/format';
 import { currentClient } from '@/lib/guards';
 import { isOwnProgramId } from '@/lib/own-programs';
-import { createHandoffToken, readClientSession } from '@/lib/session';
 import { AfterCheck } from '../after-check';
 import { ClientHeader } from '../client-header';
 import { ConsentCard } from '../consent-card';
@@ -33,7 +32,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * (tasarım `2026-11-05-mobil-uygulama-ve-kolay-kurulum-design.md`, Paket A).
  */
 export default async function MePage({ searchParams }: { searchParams: Promise<{ program?: string | string[] }> }) {
-  const [client, config, session, query, locale] = await Promise.all([currentClient(), readAppConfig(), readClientSession(), searchParams, getLocale()]);
+  const [client, config, query, locale] = await Promise.all([currentClient(), readAppConfig(), searchParams, getLocale()]);
   // Kısıtlar: gün planının damgası ve Bugün önizlemesinin kısıt satırları (sağlık dosyası bir kez okunur).
   const care = await loadTodayCare(client, todayIn(config.timeZone), locale);
   // "Yalnız bugün" (docs/design/kendi-program.md §2.6): `?program=op_…|pt`; hiçbir şey yazmaz, sekmeden çıkınca düşer.
@@ -41,9 +40,6 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const health = healthConsentState(client);
   const firstName = client.name.split(/\s+/)[0] ?? client.name;
   const asking = health === 'pending' || health === 'outdated';
-  // Başka tarayıcıda (Safari, Chrome) açılacak giriş adresi: yalnız açma bağlantısı 15 dk'lık aktarım anahtarıyla (o
-  // tarayıcı kendiliğinden girer); kopyalanan ve gösterilen adres anahtarsız.
-  const handoffPath = session ? clientStartPath(client.id, await createHandoffToken(session, 'link')) : undefined;
 
   return (
     <main className="flex flex-col gap-6">
@@ -59,8 +55,8 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
         />
       ) : null}
 
-      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe gider. */}
-      <InstallHelper variant="card" audience="client" openPath={clientStartPath(client.id)} handoffPath={handoffPath} />
+      {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. "Safari'de aç" dokununca anahtar ister. */}
+      <InstallHelper variant="card" audience="client" openPath={clientStartPath(client.id)} handoff />
 
       {/* Antrenmandan 10 dk – 24 saat sonra "Antrenman ne kadar zordu?" (§2.9); yoklamanın girdisini de telefona alır. */}
       <AfterCheck clientId={client.id} />

@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locale.ts';
 import { authMessages } from '../i18n/messages/auth/index.ts';
+import { clientStartPath } from './client-manifest.ts';
 import { INVITE_CODE_LENGTH, normalizeInviteCode } from './client-status.ts';
 import type { consumeHandoff, redeemInvite } from './clients-core.ts';
 import { describeError } from './github/errors.ts';
@@ -9,8 +10,8 @@ import { clientIdSchema } from './schemas/client.ts';
 import type { ClientSession } from './session-core.ts';
 
 /**
- * Danışan giriş uçlarının ince çekirdeği (SPEC §5): `/api/join` (kare kod) ve `/api/giris/aktarim` (ana ekran
- * uygulamasının aktarım anahtarı). Şifre yok. Uçlar yalnız isteği okuyup buraya verir ve sonucu yanıta çevirir;
+ * Danışan giriş uçlarının ince çekirdeği (SPEC §5): `/api/join` (kare kod), `/api/giris/aktarim` (ana ekran
+ * uygulamasının aktarım anahtarı), `/api/giris/baglanti` (başka tarayıcıda açmanın anahtarı) ve çıkış. Şifre yok. Uçlar yalnız isteği okuyup buraya verir ve sonucu yanıta çevirir;
  * kararlar (tek tip yanıt, bilinmeyen kimliğin GitHub'a gitmemesi, oturumun taşıdığı alanlar, köken denetimi) burada
  * ve test edilir. Ne kod ne anahtar yanıta ya da günlüğe yazılır.
  */
@@ -146,6 +147,24 @@ export async function handoffRoute(
     deps.log(`[aktarim] ${clientId}: ${describeError(error)}`);
     return { status: 502, body: { error: t.unavailable } };
   }
+}
+
+/* --- /api/giris/baglanti --- */
+
+/**
+ * "Safari'de / Chrome'da aç" düğmesinin anahtarı (SPEC §5): uygulama içi tarayıcıdan asıl tarayıcıya geçerken oturum
+ * taşınsın diye, dokununca istenir; sayfanın HTML'inde, uzun basılıp kopyalanabilecek bir bağlantıda durmaz. Yalnız
+ * oturumu açık danışana, oturumun kendi kimliğinde ve kuşağında, 15 dk geçerli (`mint`). Yanıt giriş yolunu taşır
+ * (`/giris?c=<kimlik>&h=<anahtar>`); çağıran onu programla açar (`x-safari-`, `intent:`).
+ */
+export async function handoffLinkRoute(deps: {
+  session: ClientSession | null;
+  mint(session: ClientSession): Promise<string>;
+  locale?: Locale;
+}): Promise<RouteResult> {
+  if (!deps.session) return { status: 401, body: { error: authMessages(deps.locale ?? DEFAULT_LOCALE).routes.signedOut } };
+  const token = await deps.mint(deps.session);
+  return { status: 200, body: { path: clientStartPath(deps.session.clientId, token) } };
 }
 
 /* --- çıkış --- */

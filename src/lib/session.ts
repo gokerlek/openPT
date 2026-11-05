@@ -1,6 +1,6 @@
 import 'server-only';
 import { revalidateTag, unstable_cache } from 'next/cache';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { readClient } from './client-record';
 import { emailLoginEnabled, serverEnv } from './env';
 import { refreshInstallationToken } from './github/app-auth';
@@ -120,16 +120,16 @@ export async function readAnySession(): Promise<Session | null> {
 }
 
 /**
- * Danışan sayfasının manifest bağlantısı: oturumu açık danışana kendi kimliğinde tek kullanımlık aktarım anahtarıyla
- * (`session-core.ts`). `requested` yoksa oturumun kimliği, varsa adresteki kimlik.
+ * Danışan sayfasının manifest bağlantısı: oturumu açık danışana kendi kimliğinde, yalnız Apple WebKit tarayıcısında tek
+ * kullanımlık aktarım anahtarıyla (`session-core.ts`). `requested` yoksa oturumun kimliği, varsa adresteki kimlik.
  */
 export async function clientManifestLink(requested?: string | null): Promise<string> {
-  return core.clientManifestLink(await requestStore(), requested);
+  return core.clientManifestLink(await requestStore(), requested, (await headers()).get('user-agent'));
 }
 
 /**
- * Bu oturumun aktarım anahtarı; oturumun kuşağını taşır. `link`: ekranda görünen "başka tarayıcıda aç" bağlantısı için,
- * 15 dk (manifest'inki 7 gün, `clientManifestLink`).
+ * Bu oturumun aktarım anahtarı; oturumun kuşağını taşır. `link`: "başka tarayıcıda aç" düğmesinin dokununca istediği,
+ * 15 dk (`/api/giris/baglanti`; manifest'inki 2 gün, `clientManifestLink`).
  */
 export async function createHandoffToken(session: ClientSession, use: HandoffUse): Promise<string> {
   return core.createHandoffToken({ env: authEnv(), now: () => new Date() }, session, use);

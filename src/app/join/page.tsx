@@ -12,7 +12,7 @@ import { getMessages } from '@/i18n/server';
 import { clientStartPath } from '@/lib/client-manifest';
 import { readAppConfig } from '@/lib/config';
 import { CLIENT_ID_PATTERN } from '@/lib/schemas/client';
-import { clientManifestLink, createHandoffToken, readClientSession, sessionClient } from '@/lib/session';
+import { clientManifestLink, readClientSession, sessionClient } from '@/lib/session';
 import { ownText } from '@/lib/own-text';
 import { JoinInstallStep } from './install-step';
 import { JoinForm } from './join-form';
@@ -33,8 +33,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
  * açıksa atlanır) → `/me`. Kare kod bu adrese `?c=<kimlik>&k=<kod>` ile gelir; kod burada KULLANILMAZ, danışan
  * "Devam"a dokununca kullanılır — mesajlaşma uygulamalarının bağlantı önizlemesi kodu harcamasın. Kod kullanılınca
  * oturum açılır ve sayfa `?c=<kimlik>` ile yeniden yüklenir: o danışanın açık oturumu ikinci adımı görür (yenilense de
- * adım kaybolmaz). Sayfanın manifest'i aktarım anahtarını taşır (7 gün); "Safari'de / Chrome'da aç" bağlantısı 15 dk'lık
- * ayrı bir anahtarla açar, kopyalanan adres anahtarsızdır.
+ * adım kaybolmaz). Apple WebKit'te sayfanın manifest'i aktarım anahtarını taşır (2 gün); "Safari'de / Chrome'da aç"
+ * dokununca 15 dk'lık ayrı bir anahtar ister, kopyalanan adres anahtarsızdır.
  */
 export default async function JoinPage({
   searchParams,
@@ -52,16 +52,14 @@ export default async function JoinPage({
   // Adreste kod yoksa açık oturuma bakılır. Hata varsa bakılmaz: /me geçersiz oturumu buraya
   // gönderir, döngü olmasın. PT oturumu engel değil (ayrı çerez). Kodla gelen her zaman birinci
   // adımı görür: PT'nin yeni kare kodu (yeni telefon, tekrar giriş) açık oturumda da kullanılabilsin.
-  let install: { openPath: string; handoffPath: string } | null = null;
+  let installPath: string | null = null;
   if (!errorCode && !code) {
     const session = await readClientSession();
     if (session && (!clientId || clientId === session.clientId)) {
       // GitHub'a ulaşılamazsa /me hatayı kendi gösterir.
       const client = await sessionClient(session).catch(() => undefined);
       if (client === undefined || (client && !clientId)) redirect('/me');
-      if (client) {
-        install = { openPath: clientStartPath(client.id), handoffPath: clientStartPath(client.id, await createHandoffToken(session, 'link')) };
-      }
+      if (client) installPath = clientStartPath(client.id);
       else error = errors.erisim ?? null;
     }
   }
@@ -77,8 +75,8 @@ export default async function JoinPage({
           <p className="text-muted-foreground">{t.join.welcome}</p>
         </div>
 
-        {install ? (
-          <JoinInstallStep {...install} />
+        {installPath ? (
+          <JoinInstallStep openPath={installPath} />
         ) : (
           <Card>
             {clientId ? (

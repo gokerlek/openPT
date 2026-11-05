@@ -34,6 +34,7 @@ import {
   readPtSession,
   refreshClientSession,
   refreshesClientSession,
+  securityHeaders,
   SESSION_DAYS,
   startOtpChallenge,
 } from './session-core.ts';
@@ -443,6 +444,11 @@ describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)'
     assert.equal(await readAnySession(sessionStore(gh, clock, browser)), null);
   });
 
+  test('/giris yanıtı Referer göndermez (adres aktarım anahtarı taşıyabilir); başka sayfalar varsayılanda', () => {
+    assert.deepEqual(securityHeaders('/giris'), { 'Referrer-Policy': 'no-referrer' });
+    for (const path of ['/me', '/join', '/giris/x', '/girisler', '/dashboard']) assert.deepEqual(securityHeaders(path), {}, path);
+  });
+
   test('yalnız danışan sayfalarının GET isteklerinde (oturum yazan uçlarla çakışmaz)', () => {
     for (const path of ['/me', '/me/ayarlar', '/me/gecmis/s_1', '/me/antrenman']) assert.equal(refreshesClientSession('GET', path), true, path);
     for (const [method, path] of [
@@ -476,7 +482,7 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
     const payload = decodeJwt(token);
     assert.equal(payload.purpose, 'handoff');
     assert.equal('role' in payload, false, 'oturum değil');
-    assert.equal((payload.exp ?? 0) - (payload.iat ?? 0), 7 * DAY);
+    assert.equal((payload.exp ?? 0) - (payload.iat ?? 0), 2 * DAY);
     assert.match(String(payload.nonce), /^[A-Za-z0-9_-]{22}$/);
     assert.deepEqual(await readHandoffToken(store(), token, ID), {
       clientId: ID,
@@ -484,7 +490,7 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
       // Nonce'un kendisi dışarı çıkmaz: yalnız özeti (tek kullanım listesi ve önbelleği bununla).
       digest: createHash('sha256').update(String(payload.nonce)).digest('base64url'),
       issuedAt: clock.now().toISOString(),
-      expiresAt: new Date(clock.now().getTime() + 7 * DAY * 1000).toISOString(),
+      expiresAt: new Date(clock.now().getTime() + 2 * DAY * 1000).toISOString(),
     });
     const other = decodeJwt(await createHandoffToken(store(), { clientId: ID, accessVersion: 3 }));
     assert.notEqual(other.nonce, payload.nonce, 'her anahtarın kendi nonce\'u');
@@ -511,10 +517,10 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
     for (const bad of ['', 'bozuk', `${token}x`, `${head}.${forged}.${signature}`, `${head}.${body}`, `${'a'.repeat(600)}.${body}.${signature}`]) {
       assert.equal(await readHandoffToken(store(), bad, ID), null, bad.slice(0, 20));
     }
-    clock.advance(7 * DAY - 1);
+    clock.advance(2 * DAY - 1);
     assert.notEqual(await readHandoffToken(store(), token, ID), null, 'son saniye');
     clock.advance(1);
-    assert.equal(await readHandoffToken(store(), token, ID), null, '7 gün doldu');
+    assert.equal(await readHandoffToken(store(), token, ID), null, '2 gün doldu');
   });
 
   test('amaçlar karışmaz: oturum çerezi anahtar, anahtar oturum çerezi olarak geçmez', async () => {
@@ -544,24 +550,29 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
 
   test('manifest bağlantısı anahtarı yalnız oturumu açık danışana ve yalnız kendi kimliğinde verir', async () => {
     const { store } = world();
+    const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
     const anonymous = store();
-    assert.equal(await clientManifestLink(anonymous), '/manifest.webmanifest');
-    assert.equal(await clientManifestLink(anonymous, ID), `/manifest.webmanifest?c=${ID}`);
+    assert.equal(await clientManifestLink(anonymous, undefined, iphone), '/manifest.webmanifest');
+    assert.equal(await clientManifestLink(anonymous, ID, iphone), `/manifest.webmanifest?c=${ID}`);
 
     const pt = fakeBrowser();
     await createSession(store(pt), { role: 'pt', via: 'github', subject: 'gokerlek' });
-    assert.equal(await clientManifestLink(store(pt), ID), `/manifest.webmanifest?c=${ID}`, 'PT oturumu anahtar almaz');
+    assert.equal(await clientManifestLink(store(pt), ID, iphone), `/manifest.webmanifest?c=${ID}`, 'PT oturumu anahtar almaz');
 
     const browser = fakeBrowser();
     await createSession(store(browser), { role: 'client', clientId: ID, accessVersion: 4 });
-    for (const href of [await clientManifestLink(store(browser)), await clientManifestLink(store(browser), ID)]) {
+    // Android ve masaüstü Chrome'da uygulama tarayıcının çerezini paylaşır: anahtar hiç üretilmez (adrese ve günlüğe girmez).
+    const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+    assert.equal(await clientManifestLink(store(browser), undefined, android), `/manifest.webmanifest?c=${ID}`);
+    assert.equal(await clientManifestLink(store(browser), ID, null), `/manifest.webmanifest?c=${ID}`);
+    for (const href of [await clientManifestLink(store(browser), undefined, iphone), await clientManifestLink(store(browser), ID, iphone)]) {
       const match = /^\/manifest\.webmanifest\?c=c_abc12345&h=([\w.-]+)$/.exec(href);
       assert.ok(match, href);
       // Anahtar oturumun kuşağını taşır (kayıttakini değil): eski kuşaktaki oturumun anahtarı da açmaz.
       assert.equal((await readHandoffToken(store(), match[1] ?? '', ID))?.accessVersion, 4);
     }
-    assert.equal(await clientManifestLink(store(browser), 'c_baska123'), '/manifest.webmanifest?c=c_baska123', 'başka danışanın sayfası');
-    assert.equal(await clientManifestLink(store(browser), '<script>'), '/manifest.webmanifest');
+    assert.equal(await clientManifestLink(store(browser), 'c_baska123', iphone), '/manifest.webmanifest?c=c_baska123', 'başka danışanın sayfası');
+    assert.equal(await clientManifestLink(store(browser), '<script>', iphone), '/manifest.webmanifest');
   });
 });
 
