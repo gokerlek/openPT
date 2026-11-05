@@ -13,7 +13,7 @@ const en: Shape<typeof tr> = {
     settings: 'Settings',
     signOut: 'Sign out',
     signOutQuestion: 'Sign out?',
-    signOutBody: "To sign in again, you'll need a new QR code from your trainer.",
+    signOutBody: "You'll be signed out of this app only. To sign in again, you'll need a new QR code from your trainer.",
     cancel: 'Cancel',
   },
   proposals: {

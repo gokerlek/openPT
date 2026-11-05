@@ -262,6 +262,8 @@ export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.
       await gh.write(clientRepo(id), 'handoff.json', log, { sha, message });
       handoffs.delete(id);
     },
+    readLegacyAuth: (id) => gh.read(clientRepo(id), 'auth.json'),
+    deleteLegacyAuth: (id, sha, message) => gh.delete(clientRepo(id), 'auth.json', { sha, message }),
     readIndex: () => gh.read(APP_REPO, INDEX_PATH),
     writeIndex: async (items, sha, message) => {
       await gh.write(APP_REPO, INDEX_PATH, items, { sha, message });

@@ -120,7 +120,7 @@ const tr = {
     namePlaceholder: 'Ör. Ayşe Demir',
     nameHint: 'Danışan kendi ekranında bu adla karşılanır.',
     status: 'Durum',
-    statusHint: 'Arşivdeki danışan giriş yapamaz, verisi yerinde kalır.',
+    statusHint: 'Arşivdeki danışan giriş yapamaz, verisi yerinde kalır. Arşivlemek oturumlarını kapatır: yeniden aktif olunca yeni kare kodla girer.',
     experience: 'Antrenman geçmişi',
     experienceHint:
       'Ağırlık önerileri buna göre başlar: deneyimli danışan her yeni harekette tanışma adımlarını tek antrenmanda geçer.',

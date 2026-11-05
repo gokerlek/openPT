@@ -17,7 +17,8 @@ import { ownDraftPrefix } from '@/lib/unsaved-changes';
 
 /**
  * Çıkış onayı (SPEC §5): avatar menüsündeki "Çıkış yap" açar; yanlış dokunuşla oturum kapanmasın
- * diye sorulur. Şifre yok: tekrar girmek için antrenörden yeni kare kod gerekeceği söylenir. Çıkış
+ * diye sorulur. Yalnız bu uygulamadan (bu tarayıcıdan) çıkılır; her yerden çıkarmak antrenörün "Erişimi kapat"ıdır.
+ * Şifre yok: tekrar girmek için antrenörden yeni kare kod gerekeceği söylenir. Çıkış
  * POST'tur (bağlantı önizlemesi tetiklemesin) ve yalnız danışan çerezini siler; `/giris` "Çıkış yaptın" der.
  */
 export function LogoutDialog({

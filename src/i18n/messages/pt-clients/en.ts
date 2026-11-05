@@ -108,7 +108,7 @@ const en: Shape<typeof tr> = {
     namePlaceholder: 'E.g. Jane Smith',
     nameHint: 'The client is greeted by this name on their own screen.',
     status: 'Status',
-    statusHint: 'An archived client can\'t sign in; their data stays in place.',
+    statusHint: "An archived client can't sign in; their data stays in place. Archiving signs them out: when reactivated, they sign in with a new QR code.",
     experience: 'Training history',
     experienceHint:
       'Weight suggestions start from this: an experienced client gets through the introduction steps of each new exercise in a single workout.',

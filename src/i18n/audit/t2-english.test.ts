@@ -16,6 +16,7 @@ import { githubSetupProblem } from '../../lib/installation/readiness.ts';
 import { initialWizardValues, validateStep, wizardSteps } from '../../lib/installation/wizard.ts';
 import { checkUpdates } from '../../lib/updates/check.ts';
 import { authMessages } from '../messages/auth/index.ts';
+import { clientHomeMessages } from '../messages/client-home/index.ts';
 import { installMessages } from '../messages/install/index.ts';
 import { ptClientsMessages } from '../messages/pt-clients/index.ts';
 import { ptShellMessages } from '../messages/pt-shell/index.ts';
@@ -45,6 +46,11 @@ const baseFacts: AttentionFacts = {
 const ctx = { now, timeZone: 'UTC', titleOf: (id: string) => (id === 'bench' ? 'Bench press' : id), locale: 'en' as const };
 
 describe('giriş (auth)', () => {
+  test('çıkış onayı yalnız bu uygulamadan çıkıldığını söyler', () => {
+    assert.equal(clientHomeMessages('tr').menu.signOutBody, 'Bu uygulamadan çıkılır. Tekrar girmek için antrenöründen yeni kare kod istemen gerekir.');
+    assert.equal(clientHomeMessages('en').menu.signOutBody, "You'll be signed out of this app only. To sign in again, you'll need a new QR code from your trainer.");
+  });
+
   test('/giris ekranı İngilizce', () => {
     const t = authMessages('en').loginScreen;
     assert.equal(t.newCodeTitle, 'Ask your trainer for a new QR code');

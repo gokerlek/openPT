@@ -428,11 +428,10 @@ describe('katılım: kare kod tek başına açar; eski şifre düzeninin alanlar
     assert.equal(w.logs[0]?.includes(code), false);
   });
 
-  test('eski kayıttaki şifre alanları okunur, katılımda ve "Erişimi kapat"ta kayıttan düşer; auth.json okunmaz', async () => {
+  test('eski kayıttaki şifre alanları okunur, katılımda ve "Erişimi kapat"ta kayıttan düşer', async () => {
     const w = world();
     const legacy = { passwordSetAt: '2026-09-01T10:00:00.000Z', loginLockedAt: '2026-09-02T10:00:00.000Z' };
     const client = seedClient(w.gh, w.clock, { access: { version: 1, lastJoinAt: '2026-08-01T10:00:00.000Z', ...legacy } });
-    w.gh.put(clientRepo(client.id), 'auth.json', { kdf: 2, passwordHash: 'x', salt: 'y' });
     assert.equal((await w.record(client.id)).access.passwordSetAt, legacy.passwordSetAt, 'eski kayıt hata vermez');
 
     const { code } = await issueInvite(w.store, client.id);
@@ -444,7 +443,81 @@ describe('katılım: kare kod tek başına açar; eski şifre düzeninin alanlar
     await revokeAccess(w.store, client.id);
     const revoked = (await w.record(client.id)).access;
     assert.equal('passwordSetAt' in revoked || 'loginLockedAt' in revoked, false);
-    assert.equal(w.gh.calls.some((call) => call.includes('auth.json')), false, 'auth.json ne okunur ne yazılır ne silinir');
+  });
+
+  test('eski auth.json (şifre özeti) katılımda, "Erişimi kapat"ta ve arşivde silinir; hiç okunup kullanılmaz', async () => {
+    const legacyAuth = { kdf: 2, passwordHash: 'x', salt: 'y' };
+    for (const step of ['join', 'revoke', 'archive'] as const) {
+      const w = world();
+      const client = seedClient(w.gh, w.clock);
+      w.gh.put(clientRepo(client.id), 'auth.json', legacyAuth);
+      if (step === 'join') {
+        const { code } = await issueInvite(w.store, client.id);
+        assert.ok((await redeemInvite(w.store, client.id, code)).ok);
+      } else if (step === 'revoke') {
+        await revokeAccess(w.store, client.id);
+      } else {
+        await updateClient(w.store, client.id, form(client, { status: 'archived' }));
+      }
+      assert.equal(w.gh.get(clientRepo(client.id), 'auth.json'), undefined, step);
+      assert.ok(w.gh.calls.includes(`delete ${clientRepo(client.id)}/auth.json Eski şifre özeti silindi`), step);
+    }
+  });
+
+  test('eski auth.json silinemezse katılım ve "Erişimi kapat" yine olur; sebep günlüğe', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    w.gh.put(clientRepo(client.id), 'auth.json', { kdf: 2 });
+    const { code } = await issueInvite(w.store, client.id);
+    w.gh.failNext('delete', 'auth.json', 502);
+    assert.ok((await redeemInvite(w.store, client.id, code)).ok);
+    w.gh.failNext('delete', 'auth.json', 502);
+    await revokeAccess(w.store, client.id);
+    assert.equal((await w.record(client.id)).access.version, 2);
+    assert.equal(w.logs.length, 2);
+    for (const line of w.logs) assert.match(line, /auth\.json.*502/);
+  });
+});
+
+describe('arşivlemek erişimi kapatır: yeniden aktif olan danışan yeni kare kodla girer (SPEC §5)', () => {
+  test('arşivde kuşak artar, an yazılır, bekleyen davet silinir; aktife dönünce eski oturum açmaz', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const { code } = await issueInvite(w.store, client.id);
+    w.clock.advance(1);
+    await updateClient(w.store, client.id, form(client, { status: 'archived' }));
+    const archived = await w.record(client.id);
+    assert.equal(archived.access.version, 2);
+    assert.equal(archived.access.revokedAt, w.clock.now().toISOString());
+    assert.equal(await w.invite(client.id), null, 'bekleyen davet silindi');
+    assert.equal(await w.badge(client.id), 'revoked');
+
+    w.clock.advance(1);
+    await updateClient(w.store, client.id, form(archived, { status: 'active' }));
+    const active = await w.record(client.id);
+    assert.equal(active.access.version, 2, 'aktife dönmek kuşağı geri almaz');
+    assert.equal(clientSessionValid(active, 1), false, 'arşivden önceki oturum açmaz');
+    assert.deepEqual(await redeemInvite(w.store, client.id, code), { ok: false, reason: 'none' });
+    const fresh = await issueInvite(w.store, client.id);
+    const joined = await redeemInvite(w.store, client.id, fresh.code);
+    assert.ok(joined.ok);
+    assert.equal(clientSessionValid(await w.record(client.id), 2), true);
+  });
+
+  test('zaten arşivdeki danışanı yeniden kaydetmek kuşağı bir daha artırmaz; davet silinemezse hiçbir şey değişmez', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    await updateClient(w.store, client.id, form(client, { status: 'archived' }));
+    await updateClient(w.store, client.id, form(await w.record(client.id), { name: 'Yeni Ad' }));
+    assert.equal((await w.record(client.id)).access.version, 2);
+
+    const other = seedClient(w.gh, w.clock);
+    await issueInvite(w.store, other.id);
+    w.gh.failNext('delete', 'invite.json', 502);
+    await assert.rejects(updateClient(w.store, other.id, form(other, { status: 'archived' })), (error) => error instanceof GithubError && error.status === 502);
+    const unchanged = await w.record(other.id);
+    assert.equal(unchanged.status, 'active');
+    assert.equal(unchanged.access.version, 1);
   });
 });
 

@@ -19,7 +19,7 @@ const tr = {
     settings: 'Ayarlar',
     signOut: 'Çıkış yap',
     signOutQuestion: 'Çıkış yapılsın mı?',
-    signOutBody: 'Tekrar girmek için antrenöründen yeni kare kod istemen gerekir.',
+    signOutBody: 'Bu uygulamadan çıkılır. Tekrar girmek için antrenöründen yeni kare kod istemen gerekir.',
     cancel: 'Vazgeç',
   },
   /** Program önerilerinin sonuçları (`proposal-outcomes.tsx`). */

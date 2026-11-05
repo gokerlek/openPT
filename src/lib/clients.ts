@@ -29,7 +29,7 @@ import { heartRateOf, trainingOf, type Client, type ClientIndexEntry, type Clien
  * Her danışan kendi özel repo'sunda: `client.json` kaydın kendisi (`client-record.ts`), `invite.json`
  * davetin özeti, `handoff.json` kullanılmış aktarım anahtarlarının nonce özeti (`handoff.ts`; yalnız burada,
  * uygulama repo'suna hiç yazılmaz), `program.json` danışana özel program (`src/lib/programs.ts`). Eski
- * kurulumlarda kalan `auth.json` (şifrenin özeti) okunmaz. Uygulama
+ * kurulumlarda kalan `auth.json` (şifrenin özeti) kullanılmaz; katılımda, kapatmada ve arşivde silinir. Uygulama
  * repo'sundaki `data/clients.json` yalnız kimlik ve durum tutar; liste
  * önce oradan, sonra her danışanın kendi repo'sundan okunur (30 danışan → 30 istek).
  */
@@ -38,6 +38,8 @@ export { CLIENT_INDEX_PATH, readClient };
 
 const INVITE_PATH = 'invite.json';
 const HANDOFF_PATH = 'handoff.json';
+/** Eski şifre düzeninden kalan dosya: yalnız silinir (`clients-core.ts` → `dropLegacyAuth`). */
+const LEGACY_AUTH_PATH = 'auth.json';
 const CLIENT_INDEX_TAG = 'client-index';
 
 /** Kullanılmış aktarım anahtarlarının önbellek etiketi: `handoff.json` yazılınca ya da repo silinince düşer. */
@@ -82,6 +84,8 @@ function store(): ClientStore {
       await writeJson(clientRepoName(id), HANDOFF_PATH, log, { sha, message });
       dropHandoff(id);
     },
+    readLegacyAuth: (id) => readJson<unknown>(clientRepoName(id), LEGACY_AUTH_PATH),
+    deleteLegacyAuth: (id, sha, message) => deleteFile(clientRepoName(id), LEGACY_AUTH_PATH, { sha, message }),
     readIndex: () => readJson<unknown>(appRepo(), CLIENT_INDEX_PATH),
     writeIndex: async (items, sha, message) => {
       await writeJson(appRepo(), CLIENT_INDEX_PATH, items, { sha, message });

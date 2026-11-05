@@ -130,6 +130,13 @@ describe('/api/giris/aktarim çekirdeği: ana ekran uygulamasının ilk açılı
     assert.doesNotMatch(page, /consumeHandoff|createSession/);
   });
 
+  test('çıkış ucu başka siteden gelen isteği reddeder (çıkış CSRF\'si): köken denetimi formdan önce', () => {
+    const route = readFileSync(join(import.meta.dirname, '..', '..', 'src/app/api/auth/logout/route.ts'), 'utf8');
+    const guard = route.indexOf('originGuard(request.headers, origin(request)');
+    assert.ok(guard > 0, 'köken denetimi yok');
+    assert.ok(guard < route.indexOf('request.formData()'), 'köken formdan önce denetlenmeli');
+  });
+
   test('çıkıştan önce üretilmiş anahtar harcanmaz; çıkıştan sonra üretilen açar', async () => {
     const w = handoffWorld();
     const client = seedClient(w.gh, w.clock);

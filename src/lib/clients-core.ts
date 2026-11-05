@@ -23,7 +23,8 @@ import {
  * Danışan kaydı, davet, aktarım anahtarı ve erişim akışları (SPEC §3, §5) — saf çekirdek. GitHub işleri ve saat
  * dışarıdan verilir (`ClientStore`): `clients.ts` GitHub'a ve Next'e bağlar, testler sahtesini verir.
  * Kararların kendisi (davetin durumu, oturum kuşağı, sağlık onayı, aktarım anahtarının tek kullanımı)
- * `client-status.ts`, `client-access.ts` ve `handoff.ts`'te. Şifre yok: eski kayıtlardaki `auth.json` okunmaz.
+ * `client-status.ts`, `client-access.ts` ve `handoff.ts`'te. Şifre yok: eski kurulumlardan kalan `auth.json` (şifre özeti)
+ * hiç okunup kullanılmaz; katılımda, "Erişimi kapat"ta ve arşivde en iyi çabayla silinir (`dropLegacyAuth`).
  */
 
 export const CLIENT_INDEX_PATH = 'data/clients.json';
@@ -49,6 +50,9 @@ export type ClientStore = {
    */
   readHandoffCached(id: string): Promise<StoredFile | null>;
   writeHandoff(id: string, log: HandoffLog, sha: string | undefined, message: string): Promise<void>;
+  /** Eski şifre düzeninden kalan `auth.json`: yalnız silmek için (`sha`); yoksa null. İçeriği kullanılmaz. */
+  readLegacyAuth(id: string): Promise<StoredFile | null>;
+  deleteLegacyAuth(id: string, sha: string, message: string): Promise<void>;
   /** Uygulama repo'sundaki `data/clients.json`, ham ve taze: yoksa null. */
   readIndex(): Promise<StoredFile | null>;
   writeIndex(items: ClientIndexEntry[], sha: string | undefined, message: string): Promise<void>;
@@ -108,14 +112,21 @@ export function parseInvite(stored: StoredFile | null): { invite: Invite; sha: s
  * sorulur (`nextHealthModule`). Kayıttaki durum değiştiyse liste de güncellenir, yazılamazsa hata
  * PT'ye döner. Durum değişmediyse liste yalnız önceki yarım bir kaydı onarmak için yoklanır: bu
  * en iyi çabadır, düşerse düzenleme yine kaydedilmiş sayılır ve sebep günlüğe yazılır.
+ *
+ * Arşivlemek erişimi kapatır (SPEC §5; `revokeAccess`'teki sırayla): önce bekleyen davet silinir, sonra kayıtla
+ * birlikte kuşak artar ve kapatma anı yazılır. Açık oturumlar ve bekleyen aktarım anahtarları düşer; yeniden aktif
+ * olan danışan yeni kare kodla girer (eski bir telefon ya da tablet arşivden dönünce kendiliğinden açılmaz).
  */
 export async function updateClient(store: ClientStore, id: string, input: ClientInput): Promise<void> {
   const stored = await store.readClient(id);
   if (!stored) throw new GithubError((l) => ptClientsMessages(l).errors.notFound, 404);
   const { client, sha } = stored;
+  const archiving = input.status === 'archived' && client.status !== 'archived';
+  if (archiving) await deletePendingInvite(store, id);
   const { note: _note, training: _training, heartRate: _heartRate, ...rest } = client;
   const next: Client = {
     ...rest,
+    ...(archiving ? { access: closedAccess(client.access, store.now()) } : {}),
     name: input.name,
     ...(input.note ? { note: input.note } : {}),
     // Antrenman geçmişi ve nabız sınırları formda gelmediyse (eski istemci) kayıttaki kalır.
@@ -135,6 +146,7 @@ export async function updateClient(store: ClientStore, id: string, input: Client
     },
   };
   await store.writeClient(next, sha, 'Danışan güncellendi');
+  if (archiving) await dropLegacyAuth(store, id);
 
   // Liste, kayıttaki eski duruma göre değil listedeki satıra göre güncellenir: önceki bir denemede
   // kayıt yazılıp liste yazılamadıysa (ör. 403), aynı formu yeniden kaydetmek listeyi de düzeltir.
@@ -227,6 +239,7 @@ export async function redeemInvite(
   await store.writeClient(joined, record.sha, 'Danışan giriş yaptı').catch((error: unknown) => {
     store.log(`[katil] ${id}: katılım anı kayda yazılamadı: ${describeError(error)}`);
   });
+  await dropLegacyAuth(store, id);
   return { ok: true, client: joined };
 }
 
@@ -234,27 +247,46 @@ export async function redeemInvite(
  * Danışanı her yerden çıkarır: açık bütün oturumlar ve bekleyen aktarım anahtarları düşer (kuşak artar), bekleyen davet
  * iptal olur. Sıra önemli: önce davet silinir, sonra kuşak artar. Davet silinemezse kuşak da artmaz, hata yukarı çıkar
  * ve PT yeniden dener (hiçbir şey değişmemiştir). Ters sırada, arada kalan davet yeni kuşakla oturum açabiliyordu. Eski
- * şifre düzeninin alanları kayıttan düşer.
+ * şifre düzeninin alanları ve `auth.json` düşer. Arşivlemek de aynısını yapar (`updateClient`).
  */
 export async function revokeAccess(store: ClientStore, id: string): Promise<void> {
   const stored = await store.readClient(id);
   if (!stored) throw new GithubError((l) => ptClientsMessages(l).errors.notFound, 404);
-  const invite = await store.readInvite(id);
-  if (invite) {
-    try {
-      await store.deleteInvite(id, invite.sha, 'Davet iptal edildi');
-    } catch (error) {
-      // Arada başka bir istek silmişse amaç zaten olmuş.
-      if (!(error instanceof GithubError && error.status === 404)) throw error;
-    }
-  }
+  await deletePendingInvite(store, id);
   const { client, sha } = stored;
-  const { passwordSetAt: _password, loginLockedAt: _locked, ...access } = client.access;
-  await store.writeClient(
-    { ...client, access: { ...access, version: access.version + 1, revokedAt: store.now().toISOString() } },
-    sha,
-    'Danışanın erişimi kapatıldı',
-  );
+  await store.writeClient({ ...client, access: closedAccess(client.access, store.now()) }, sha, 'Danışanın erişimi kapatıldı');
+  await dropLegacyAuth(store, id);
+}
+
+/** Bekleyen daveti siler (erişim kapanırken); arada başka bir istek silmişse amaç zaten olmuş. */
+async function deletePendingInvite(store: ClientStore, id: string): Promise<void> {
+  const invite = await store.readInvite(id);
+  if (!invite) return;
+  try {
+    await store.deleteInvite(id, invite.sha, 'Davet iptal edildi');
+  } catch (error) {
+    if (!(error instanceof GithubError && error.status === 404)) throw error;
+  }
+}
+
+/** Kapatılmış erişim: kuşak bir artar, kapatma anı yazılır, eski şifre düzeninin alanları düşer. */
+function closedAccess(access: Client['access'], now: Date): Client['access'] {
+  const { passwordSetAt: _password, loginLockedAt: _locked, ...rest } = access;
+  return { ...rest, version: access.version + 1, revokedAt: now.toISOString() };
+}
+
+/**
+ * Eski şifre düzeninden kalan `auth.json`'u (tuzlu şifre özeti) en iyi çabayla siler: veri en aza iner ve eski bir
+ * sürüme dönülse de şifre yeniden açmaz. Silinemezse katılım ya da kapatma yine geçerli; sebep günlüğe (içerik değil).
+ */
+async function dropLegacyAuth(store: ClientStore, id: string): Promise<void> {
+  try {
+    const current = await store.readLegacyAuth(id);
+    if (current) await store.deleteLegacyAuth(id, current.sha, 'Eski şifre özeti silindi');
+  } catch (error) {
+    if (error instanceof GithubError && error.status === 404) return;
+    store.log(`[sifre] ${id}: eski auth.json silinemedi: ${describeError(error)}`);
+  }
 }
 
 /* --- aktarım anahtarı (ana ekran uygulaması) --- */
