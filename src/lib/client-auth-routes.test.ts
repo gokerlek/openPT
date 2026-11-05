@@ -32,7 +32,8 @@ function world() {
     ...clients,
     sessions,
     routeLogs: logs,
-    join: (body: unknown) => joinRoute({ ...deps, redeem: (id, code) => redeemInvite(clients.store, id, code) }, body),
+    join: (body: unknown, session: ClientSession | null = null) =>
+      joinRoute({ ...deps, session, redeem: (id, code) => redeemInvite(clients.store, id, code) }, body),
   };
 }
 
@@ -46,6 +47,29 @@ describe('/api/join çekirdeği', () => {
     assert.equal(w.sessions.length, 0);
     assert.equal((await w.join({ clientId: client.id, code })).status, 200);
     assert.deepEqual(w.sessions[0], { role: 'client', clientId: client.id, accessVersion: 1 });
+  });
+
+  test('başka danışanın oturumu açıksa açık onay ister (428); kod denenmez, GitHub\'a gidilmez; onayla girer', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const other: ClientSession = { role: 'client', clientId: 'c_baska123', accessVersion: 1 };
+    const { code } = await issueInvite(w.store, client.id);
+    const calls = w.gh.calls.length;
+    const asked = await w.join({ clientId: client.id, code }, other);
+    assert.equal(asked.status, 428);
+    assert.equal(asked.body.confirm, 'switch');
+    assert.match(String(asked.body.error), /başka biri olarak girişlisin/);
+    assert.equal(w.gh.calls.length, calls, 'kod denenmedi');
+    assert.equal(w.sessions.length, 0);
+    assert.equal((await w.join({ clientId: client.id, code, switch: true }, other)).status, 200);
+    assert.deepEqual(w.sessions, [{ role: 'client', clientId: client.id, accessVersion: 1 }]);
+  });
+
+  test('aynı danışanın oturumu (yeni telefon kodu aynı tarayıcıda) onay istemez', async () => {
+    const w = world();
+    const client = seedClient(w.gh, w.clock);
+    const { code } = await issueInvite(w.store, client.id);
+    assert.equal((await w.join({ clientId: client.id, code }, { role: 'client', clientId: client.id, accessVersion: 1 })).status, 200);
   });
 });
 
@@ -101,7 +125,8 @@ describe('/api/giris/aktarim çekirdeği: ana ekran uygulamasının ilk açılı
     const w = handoffWorld();
     const client = seedClient(w.gh, w.clock);
     const token = await w.tokenFor(client.id);
-    assert.deepEqual(await w.route(null, { clientId: client.id, token }), { status: 200, body: { ok: true } });
+    // `fresh`: ilk /me "<ad> olarak girdin. Sen değil misin?" der (bir kezlik işaret, anahtar değil).
+    assert.deepEqual(await w.route(null, { clientId: client.id, token }), { status: 200, body: { ok: true, fresh: true } });
     assert.deepEqual(w.sessions, [{ role: 'client', clientId: client.id, accessVersion: 1 }]);
     gone(await w.route(null, { clientId: client.id, token }));
     assert.equal(w.sessions.length, 1);

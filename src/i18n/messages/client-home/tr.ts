@@ -19,6 +19,9 @@ const tr = {
     settings: 'Ayarlar',
     signOut: 'Çıkış yap',
     signOutQuestion: 'Çıkış yapılsın mı?',
+    /** Aktarımla girişten sonraki ilk Bugün (`signed-in-banner.tsx`). */
+    signedInAs: (name: string) => `${name} olarak girdin.`,
+    notYou: 'Sen değil misin?',
     signOutBody: 'Bu uygulamadan çıkılır. Tekrar girmek için antrenöründen yeni kare kod istemen gerekir.',
     cancel: 'Vazgeç',
   },

@@ -47,6 +47,22 @@ export function handoffStart({ standalone }: { standalone: boolean }): 'auto' | 
   return standalone ? 'auto' : 'confirm';
 }
 
+/**
+ * Aktarımla girişten sonraki ilk `/me`'nin bir kezlik işareti (değeri "1"; anahtar ya da yetki değil): `/api/giris/aktarim`
+ * yazar, Bugün sayfası okur, istemci siler (`signed-in-banner.tsx`). httpOnly değil, 10 dk.
+ */
+export const FRESH_SIGN_IN_COOKIE = 'pc_yeni_giris';
+export const FRESH_SIGN_IN_SECONDS = 10 * 60;
+
+/**
+ * Aktarımla girişten sonraki ilk `/me`'nin "<ad> olarak girdin. Sen değil misin? Çıkış yap" satırı: yalnız bir kezlik
+ * işaret çerezi (`FRESH_SIGN_IN_COOKIE`, değeri "1"; anahtar değil) varsa, adın ilk sözcüğü. Yoksa null.
+ */
+export function freshSignInName(flag: string | undefined, name: string): string | null {
+  if (flag !== '1') return null;
+  return name.trim().split(/\s+/)[0] || null;
+}
+
 /** Danışanın çıkıştan sonra gideceği adres: kimlik, kodu elle girme bağlantısı için. */
 export function logoutPath(clientId: string | null): string {
   const params = new URLSearchParams();

@@ -60,13 +60,17 @@ function joinReasons(locale: Locale): Record<string, string> {
   return authMessages(locale).routes.join;
 }
 
-const joinBody = v.object({ clientId: v.string(), code: v.string() });
+const joinBody = v.object({ clientId: v.string(), code: v.string(), switch: v.optional(v.boolean()) });
 
 /**
  * Kare kodla giriş. Oturum kayıttaki kuşakla açılır. Bilinmeyen kimlik ile davetsiz danışan aynı yanıtı alır.
+ * Tarayıcıda başka bir danışanın oturumu açıksa kod denenmeden açık onay istenir (428, `confirm: 'switch'`): bir
+ * davet bağlantısı telefondaki danışanı sorulmadan başka hesaba geçirmesin. Onayla (`switch: true`) gelen istek girer.
  */
 export async function joinRoute(
   deps: {
+    /** İsteğin danışan oturumu (yalnız imzayla okunmuş); yoksa null. */
+    session?: ClientSession | null;
     isKnownClient(id: string): Promise<boolean>;
     redeem(id: string, code: string): ReturnType<typeof redeemInvite>;
     createSession: CreateSession;
@@ -87,6 +91,9 @@ export async function joinRoute(
     return { status: 400, body: { error: message, fields: { code: message } } };
   }
   const { clientId } = body.output;
+  if (deps.session && deps.session.clientId !== clientId && body.output.switch !== true) {
+    return { status: 428, body: { error: t.switchConfirm, confirm: 'switch' } };
+  }
   try {
     // Listede olmayan kimlik GitHub'a hiç gitmez; davetsiz danışanla aynı yanıtı alır.
     if (!(await deps.isKnownClient(clientId))) return { status: 410, body: { error: reasons.none } };
@@ -141,7 +148,8 @@ export async function handoffRoute(
     const result = await deps.consume(handoff);
     if (!result.ok) return gone;
     await deps.createSession({ role: 'client', clientId, accessVersion: handoff.accessVersion });
-    return { status: 200, body: { ok: true } };
+    // `fresh`: uç bir kezlik işaret çerezi yazar, ilk /me "<ad> olarak girdin. Sen değil misin?" der.
+    return { status: 200, body: { ok: true, fresh: true } };
   } catch (error) {
     // GitHub'a ulaşılamadı: "yeni kare kod iste" denmez, danışan yeniden dener. Anahtar günlüğe yazılmaz.
     deps.log(`[aktarim] ${clientId}: ${describeError(error)}`);

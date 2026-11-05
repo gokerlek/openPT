@@ -13,6 +13,8 @@ const en: Shape<typeof tr> = {
     settings: 'Settings',
     signOut: 'Sign out',
     signOutQuestion: 'Sign out?',
+    signedInAs: (name: string) => `Signed in as ${name}.`,
+    notYou: 'Not you?',
     signOutBody: "You'll be signed out of this app only. To sign in again, you'll need a new QR code from your trainer.",
     cancel: 'Cancel',
   },

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handoffStart, loginScreen, logoutPath } from './login-screen.ts';
+import { freshSignInName, handoffStart, loginScreen, logoutPath } from './login-screen.ts';
 
 const ID = 'c_abc12345';
 const OTHER = 'c_baska123';
@@ -37,6 +37,13 @@ describe('/giris: oturumu programa geçirir, aktarım anahtarını kullanır, yo
     for (const session of [null, { clientId: ID }]) {
       assert.deepEqual(loginScreen({ clientId: ID, session, handoff: true, loggedOut: true }), { kind: 'new-code', clientId: ID, loggedOut: true });
     }
+  });
+
+  test('aktarımla girişten sonraki ilk /me "<ad> olarak girdin" der: yalnız işaret varsa, adın ilk sözcüğüyle', () => {
+    assert.equal(freshSignInName('1', 'Ayşe Nur Demir'), 'Ayşe');
+    assert.equal(freshSignInName(undefined, 'Ayşe Demir'), null);
+    assert.equal(freshSignInName('0', 'Ayşe Demir'), null);
+    assert.equal(freshSignInName('1', '  '), null);
   });
 
   test('çıkış adresi yalnız kimliği taşır', () => {

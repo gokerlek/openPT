@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
+import { FRESH_SIGN_IN_COOKIE, freshSignInName } from '@/app/giris/login-screen';
 import { InstallHelper } from '@/components/install/install-helper';
 import { clientHomeMessages } from '@/i18n/messages/client-home';
 import { getLocale, getMessages } from '@/i18n/server';
@@ -14,6 +16,7 @@ import { ClientHeader } from '../client-header';
 import { ConsentCard } from '../consent-card';
 import { ProgramCard } from '../program-card';
 import { ProposalOutcomes } from '../proposal-outcomes';
+import { SignedInBanner } from '../signed-in-banner';
 import { TodayWorkout, WaterCard, WorkoutProgramProvider } from '../today-workout';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,10 +43,14 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const health = healthConsentState(client);
   const firstName = client.name.split(/\s+/)[0] ?? client.name;
   const asking = health === 'pending' || health === 'outdated';
+  // Aktarımla girişten sonraki ilk açılış: "<ad> olarak girdin. Sen değil misin?" (bir kezlik işaret, `signed-in-banner.tsx`).
+  const freshName = freshSignInName((await cookies()).get(FRESH_SIGN_IN_COOKIE)?.value, client.name);
 
   return (
     <main className="flex flex-col gap-6">
       <ClientHeader client={client} appName={config.appName} title={clientHomeMessages(locale).home.greeting(firstName)} />
+
+      {freshName ? <SignedInBanner name={freshName} clientId={client.id} /> : null}
 
       {/* Onay bekliyorsa ilk iş o: karar verilmeden sağlık ekranları açılmaz. */}
       {asking ? (

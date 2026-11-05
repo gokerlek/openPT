@@ -3,6 +3,7 @@ import { localeFromRequest } from '@/i18n/locale';
 import { handoffRoute, postGuard } from '@/lib/client-auth-routes';
 import { consumeHandoff, isKnownClient } from '@/lib/clients';
 import { createSession, readClientSession, readHandoffToken } from '@/lib/session';
+import { FRESH_SIGN_IN_COOKIE, FRESH_SIGN_IN_SECONDS } from '@/app/giris/login-screen';
 import { origin } from '@/lib/urls';
 
 /**
@@ -27,5 +28,15 @@ export async function POST(request: Request) {
     },
     await request.json().catch(() => null),
   );
-  return NextResponse.json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
+  const response = NextResponse.json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
+  // Bir kezlik işaret (anahtar değil): ilk /me "<ad> olarak girdin. Sen değil misin?" der ve işareti siler.
+  if (result.body.fresh === true) {
+    response.cookies.set(FRESH_SIGN_IN_COOKIE, '1', {
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: FRESH_SIGN_IN_SECONDS,
+    });
+  }
+  return response;
 }
