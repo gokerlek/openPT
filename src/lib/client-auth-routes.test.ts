@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clientLogout, handoffLinkRoute, handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
+import { clientLogout, closedSessionRoute, handoffLinkRoute, handoffRoute, joinRoute, postGuard, type RouteResult } from './client-auth-routes.ts';
 import { consumeHandoff, endHandoffs, issueInvite, redeemInvite, revokeAccess } from './clients-core.ts';
 import { GithubError } from './github/errors.ts';
 import { APP_REPO, clientRepo, clientStore, fakeBrowser, fakeClock, fakeGithub, INDEX_PATH, seedClient, sessionStore } from './fake-github.ts';
@@ -221,6 +221,57 @@ describe('/api/giris/baglanti: "Safari\'de / Chrome\'da aç" anahtarı sayfada d
     assert.match(route, /export async function POST\(/);
     assert.doesNotMatch(route, /export (async )?function (GET|PUT|PATCH|DELETE)\b/);
     assert.match(route, /postGuard\(request\.headers, origin\(request\), locale\)/);
+  });
+});
+
+describe('geçersiz oturum çerezi silinir (erişim kapandı, arşiv, silindi): sonsuza dek yeniden imzalanmaz', () => {
+  const session: ClientSession = { role: 'client', clientId: 'c_abc12345', accessVersion: 1 };
+  function deps(valid: () => Promise<boolean>) {
+    const calls = { ended: 0, logs: [] as string[] };
+    return {
+      calls,
+      deps: {
+        session,
+        sessionValid: valid,
+        endSession: async () => {
+          calls.ended += 1;
+        },
+        log: (message: string) => {
+          calls.logs.push(message);
+        },
+      },
+    };
+  }
+
+  test('kayıtla geçersizse çerez silinir ve kodu elle girme sayfasına', async () => {
+    const { calls, deps: d } = deps(async () => false);
+    assert.equal(await closedSessionRoute(d), '/join?c=c_abc12345&error=erisim');
+    assert.equal(calls.ended, 1);
+  });
+
+  test('geçerliyse çerez silinmez, programa döner: başka site bu adresle danışanı çıkaramaz', async () => {
+    const { calls, deps: d } = deps(async () => true);
+    assert.equal(await closedSessionRoute(d), '/me');
+    assert.equal(calls.ended, 0);
+  });
+
+  test('kayıt okunamazsa (GitHub) çerez silinmez, sebep günlüğe; oturum yoksa yalnız katılıma', async () => {
+    const { calls, deps: d } = deps(async () => {
+      throw new GithubError('client.json: sahte GitHub hatası.', 502);
+    });
+    assert.equal(await closedSessionRoute(d), '/me');
+    assert.equal(calls.ended, 0);
+    assert.equal(calls.logs.length, 1);
+    const none = deps(async () => false);
+    assert.equal(await closedSessionRoute({ ...none.deps, session: null }), '/join?error=erisim');
+    assert.equal(none.calls.ended, 0);
+  });
+
+  test('danışan ekranlarının kapısı geçersiz oturumu bu uca yollar', () => {
+    const guards = readFileSync(join(import.meta.dirname, 'guards.ts'), 'utf8');
+    assert.match(guards, /redirect\('\/api\/auth\/erisim-kapandi'\)/);
+    const route = readFileSync(join(import.meta.dirname, '..', 'app/api/auth/erisim-kapandi/route.ts'), 'utf8');
+    assert.match(route, /closedSessionRoute\(/);
   });
 });
 

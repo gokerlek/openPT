@@ -414,7 +414,7 @@ describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)'
     const payload = decodeJwt(browser.values.get(CLIENT_COOKIE) ?? '');
     assert.deepEqual(
       Object.keys(payload).sort(),
-      ['accessVersion', 'clientId', 'exp', 'iat', 'role'],
+      ['accessVersion', 'aud', 'clientId', 'exp', 'iat', 'role'],
     );
   });
 
@@ -449,8 +449,10 @@ describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)'
     for (const path of ['/me', '/join', '/giris/x', '/girisler', '/dashboard']) assert.deepEqual(securityHeaders(path), {}, path);
   });
 
-  test('yalnız danışan sayfalarının GET isteklerinde (oturum yazan uçlarla çakışmaz)', () => {
-    for (const path of ['/me', '/me/ayarlar', '/me/gecmis/s_1', '/me/antrenman']) assert.equal(refreshesClientSession('GET', path), true, path);
+  test('yalnız danışan sayfalarının gerçek gezinmesinde (oturum yazan uçlarla ve yoldaki isteklerle çakışmaz)', () => {
+    const navigation = (method: string, path: string, extra: { fetchMode?: string | null; prefetch?: boolean } = {}) =>
+      refreshesClientSession({ method, path, fetchMode: 'navigate', prefetch: false, ...extra });
+    for (const path of ['/me', '/me/ayarlar', '/me/gecmis/s_1', '/me/antrenman']) assert.equal(navigation('GET', path), true, path);
     for (const [method, path] of [
       ['POST', '/me'],
       ['HEAD', '/me'],
@@ -461,8 +463,48 @@ describe('kayan danışan oturumu: 400 gün, kullanıldıkça yenilenir (proxy)'
       ['POST', '/api/auth/logout'],
       ['GET', '/dashboard'],
     ] as const) {
-      assert.equal(refreshesClientSession(method, path), false, `${method} ${path}`);
+      assert.equal(navigation(method, path), false, `${method} ${path}`);
     }
+    // RSC isteği ve ön yükleme: çıkışın sildiği çerezi geç gelen yanıt yeniden yazmasın.
+    assert.equal(navigation('GET', '/me', { fetchMode: 'cors' }), false, 'RSC isteği');
+    assert.equal(navigation('GET', '/me', { fetchMode: 'same-origin' }), false);
+    assert.equal(navigation('GET', '/me', { fetchMode: null }), false, 'Sec-Fetch-Mode yok');
+    assert.equal(navigation('GET', '/me', { prefetch: true }), false, 'ön yükleme');
+  });
+
+  test('oturum çerezi kendi amacını taşır (aud: pc:session); eski çerez okunur ve hemen amaçlı yeniden imzalanır', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const fresh = fakeBrowser();
+    await createSession(sessionStore(gh, clock, fresh), { role: 'client', clientId: 'c_abc12345', accessVersion: 1 });
+    await createSession(sessionStore(gh, clock, fresh), { role: 'pt', via: 'github', subject: 'gokerlek' });
+    assert.equal(decodeJwt(fresh.values.get(CLIENT_COOKIE) ?? '').aud, 'pc:session');
+    assert.equal(decodeJwt(fresh.values.get(PT_COOKIE) ?? '').aud, 'pc:session');
+
+    const legacy = fakeBrowser({ [CLIENT_COOKIE]: await signed({ role: 'client', clientId: 'c_abc12345', accessVersion: 1 }, clock) });
+    assert.deepEqual(await readClientSession(sessionStore(gh, clock, legacy)), { role: 'client', clientId: 'c_abc12345', accessVersion: 1 });
+    clock.advance(60);
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, legacy)), true, 'amaçsız çerez bir günü beklemeden yenilenir');
+    assert.equal(decodeJwt(legacy.values.get(CLIENT_COOKIE) ?? '').aud, 'pc:session');
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, legacy)), false);
+
+    const ptLegacy = fakeBrowser({ [PT_COOKIE]: await signed({ role: 'pt', via: 'github', subject: 'gokerlek' }, clock) });
+    assert.equal((await readPtSession(sessionStore(gh, clock, ptLegacy)))?.role, 'pt', 'eski PT çerezi de geçerli');
+  });
+
+  test('başka amaçlı imzalı yük oturum değildir (rol taşısa da)', async () => {
+    const gh = fakeGithub();
+    const clock = fakeClock();
+    const key = new TextEncoder().encode(TEST_ENV.secret);
+    const at = Math.floor(clock.now().getTime() / 1000);
+    const withAudience = (payload: Record<string, unknown>, audience: string) =>
+      new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(at).setExpirationTime(at + DAY).setAudience(audience).sign(key);
+    const client = fakeBrowser({ [CLIENT_COOKIE]: await withAudience({ role: 'client', clientId: 'c_abc12345', accessVersion: 1 }, 'pc:handoff') });
+    assert.equal(await readClientSession(sessionStore(gh, clock, client)), null);
+    clock.advance(2 * DAY - 1);
+    assert.equal(await refreshClientSession(sessionStore(gh, clock, client)), false);
+    const pt = fakeBrowser({ [PT_COOKIE]: await withAudience({ role: 'pt', via: 'github', subject: 'gokerlek' }, 'baska') });
+    assert.equal(await readPtSession(sessionStore(gh, clock, pt)), null);
   });
 });
 
@@ -521,6 +563,21 @@ describe('aktarım anahtarı: iPhone ana ekran uygulaması kendiliğinden girer'
     assert.notEqual(await readHandoffToken(store(), token, ID), null, 'son saniye');
     clock.advance(1);
     assert.equal(await readHandoffToken(store(), token, ID), null, '2 gün doldu');
+  });
+
+  test('anahtar kendi amacını taşır (aud: pc:handoff); amaçsız ya da başka amaçlı yük anahtar değildir', async () => {
+    const { clock, store } = world();
+    assert.equal(decodeJwt(await createHandoffToken(store(), { clientId: ID, accessVersion: 1 })).aud, 'pc:handoff');
+    const key = new TextEncoder().encode(TEST_ENV.secret);
+    const at = Math.floor(clock.now().getTime() / 1000);
+    const payload = { purpose: 'handoff', clientId: ID, accessVersion: 1, nonce: 'a'.repeat(22) };
+    const build = (audience?: string) => {
+      const jwt = new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(at).setExpirationTime(at + DAY);
+      return (audience ? jwt.setAudience(audience) : jwt).sign(key);
+    };
+    assert.notEqual(await readHandoffToken(store(), await build('pc:handoff'), ID), null);
+    assert.equal(await readHandoffToken(store(), await build(), ID), null, 'amaçsız');
+    assert.equal(await readHandoffToken(store(), await build('pc:session'), ID), null, 'oturum amaçlı');
   });
 
   test('amaçlar karışmaz: oturum çerezi anahtar, anahtar oturum çerezi olarak geçmez', async () => {

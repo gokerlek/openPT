@@ -10,9 +10,9 @@ import { PATH_HEADER } from '@/lib/navigation';
  * girişten sonra oraya dönülür (`src/lib/navigation.ts`, `safeReturnPath`). Kimlik denetimi
  * burada değil, sayfalarda (`src/lib/guards.ts`).
  *
- * Danışan sayfalarının GET'inde kayan oturumu yeniler (`refreshClientSession`, SPEC §5): Server Component çerez
- * yazamaz, proxy yazar. Yalnız imza ve yaş denetlenir (GitHub'a gidilmez); yetki yine sayfalarda, kayıtla.
- * Yenileme düşerse sayfa yine açılır. Güvenlik başlıkları (`securityHeaders`): `/giris` Referer göndermez.
+ * Danışan sayfalarına gerçek gezinmede (GET, `Sec-Fetch-Mode: navigate`, ön yükleme değil) kayan oturumu yeniler
+ * (`refreshClientSession`, SPEC §5): Server Component çerez yazamaz, proxy yazar. Yalnız imza, amaç ve yaş denetlenir
+ * (GitHub'a gidilmez); yetki yine sayfalarda, kayıtla. Yenileme düşerse sayfa yine açılır. Güvenlik başlıkları (`securityHeaders`): `/giris` Referer göndermez.
  */
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -27,7 +27,13 @@ export async function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   for (const [name, value] of Object.entries(securityHeaders(path))) response.headers.set(name, value);
   const secret = process.env.AUTH_SECRET;
-  if (secret && refreshesClientSession(request.method, path)) {
+  const navigation = {
+    method: request.method,
+    path,
+    fetchMode: request.headers.get('sec-fetch-mode'),
+    prefetch: request.headers.has('next-router-prefetch'),
+  };
+  if (secret && refreshesClientSession(navigation)) {
     await refreshClientSession({
       cookies: {
         get: (name) => request.cookies.get(name)?.value,

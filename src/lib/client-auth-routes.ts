@@ -167,6 +167,33 @@ export async function handoffLinkRoute(deps: {
   return { status: 200, body: { path: clientStartPath(deps.session.clientId, token) } };
 }
 
+/* --- geçersiz oturum (erişim kapandı) --- */
+
+/**
+ * Danışan ekranının kapısı oturumu kayıtla geçersiz bulunca (erişim kapatıldı, arşiv, silindi) buraya yollar
+ * (`/api/auth/erisim-kapandi`, SPEC §5): çerez silinir ki eski kuşaktaki oturum her açılışta yeniden imzalanıp sonsuza
+ * dek telefonda kalmasın (kayıt eski bir sürüme döndürülse yeniden açardı). Çerez yalnız kayıt gerçekten geçersizse
+ * silinir: başka bir site bu adrese gezdirerek geçerli oturumu kapatamaz (GET). Kayıt okunamazsa (GitHub) silinmez,
+ * programa dönülür (orada hata görünür). Dönen değer yönlendirme yolu.
+ */
+export async function closedSessionRoute(deps: {
+  session: ClientSession | null;
+  sessionValid(session: ClientSession): Promise<boolean>;
+  endSession(): Promise<void>;
+  log: Log;
+}): Promise<string> {
+  const { session } = deps;
+  if (!session) return '/join?error=erisim';
+  try {
+    if (await deps.sessionValid(session)) return '/me';
+  } catch (error) {
+    deps.log(`[erisim] ${session.clientId}: kayıt okunamadı, çerez silinmedi: ${describeError(error)}`);
+    return '/me';
+  }
+  await deps.endSession();
+  return `/join?c=${encodeURIComponent(session.clientId)}&error=erisim`;
+}
+
 /* --- çıkış --- */
 
 /**

@@ -22,11 +22,14 @@ import {
   CLIENT_SESSION_DAYS,
   clientSessionOf,
   cookieOptions,
+  HANDOFF_AUDIENCE,
   OTP_COOKIE,
   PT_COOKIE,
   refreshClientSession,
   refreshesClientSession,
   securityHeaders,
+  SESSION_AUDIENCE,
+  sessionAudience,
   SESSION_DAYS,
   sessionSeconds,
   signToken as sign,
@@ -149,13 +152,15 @@ export async function createSession(store: CookieStore, session: Session): Promi
       store.cookies.set(CLIENT_COOKIE, legacy, cookieOptions(store.env, remaining));
     }
   }
-  store.cookies.set(cookieOf(session.role), await sign(store, { ...session }, seconds), cookieOptions(store.env, seconds));
+  store.cookies.set(cookieOf(session.role), await sign(store, { ...session }, seconds, SESSION_AUDIENCE), cookieOptions(store.env, seconds));
 }
 
 async function payloadOf(store: CookieStore, name: string): Promise<(Record<string, unknown> & { role?: unknown }) | null> {
   const token = store.cookies.get(name);
   if (!token) return null;
-  return verify<Record<string, unknown>>(store, token);
+  const payload = await verify<Record<string, unknown>>(store, token);
+  // Oturum ve giriş kodu çerezleri: `pc:session` ya da amaçsız (eski çerez, kod çerezi); başka amaçlı yük okunmaz.
+  return sessionAudience(payload) ? payload : null;
 }
 
 /** PT oturumu (yalnız PT çerezinden). */
@@ -202,7 +207,7 @@ export async function createHandoffToken(
     accessVersion: session.accessVersion,
     nonce: randomBytes(16).toString('base64url'),
   };
-  return sign(store, payload, handoffSeconds(use));
+  return sign(store, payload, handoffSeconds(use), HANDOFF_AUDIENCE);
 }
 
 /**
@@ -212,7 +217,7 @@ export async function createHandoffToken(
  */
 export async function readHandoffToken(store: TokenClock, token: string, clientId: string): Promise<Handoff | null> {
   if (!isHandoffToken(token)) return null;
-  const payload = await verify<Record<string, unknown>>(store, token);
+  const payload = await verify<Record<string, unknown>>(store, token, HANDOFF_AUDIENCE);
   if (!payload || payload.purpose !== HANDOFF_PURPOSE || 'role' in payload || payload.clientId !== clientId) return null;
   const { accessVersion, nonce, iat, exp } = payload;
   if (typeof accessVersion !== 'number' || !Number.isInteger(accessVersion) || accessVersion < 1) return null;

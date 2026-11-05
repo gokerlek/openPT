@@ -23,6 +23,13 @@ export const CLIENT_SESSION_DAYS = 400;
 /** Danışan oturumu bundan eskiyse yenilenir: günde en çok bir kez yazılır. */
 export const CLIENT_REFRESH_SECONDS = 24 * 60 * 60;
 
+/**
+ * İmzalı yüklerin amacı (`aud`): oturum çerezi ve aktarım anahtarı birbirinin yerine geçmesin (alanları da ayrı, bu ikinci
+ * kilit). Amaçsız eski oturum çerezleri geçiş için kabul edilir ve ilk yenilemede amaçla yeniden imzalanır.
+ */
+export const SESSION_AUDIENCE = 'pc:session';
+export const HANDOFF_AUDIENCE = 'pc:handoff';
+
 export type CookieOptions = { httpOnly: true; sameSite: 'lax'; secure: boolean; path: '/'; maxAge: number };
 
 /** İsteğin çerezleri (Next: `cookies()`; proxy'de istek ve yanıt). */
@@ -49,24 +56,30 @@ function signingKey(env: { secret: string }): Uint8Array {
   return new TextEncoder().encode(env.secret);
 }
 
-/** Yükü `seconds` geçerli imzalar (`iat` şimdi, `exp` sonu). */
-export async function signToken(store: TokenClock, payload: Record<string, unknown>, seconds: number): Promise<string> {
+/** Yükü `seconds` geçerli imzalar (`iat` şimdi, `exp` sonu); `audience` verilirse `aud` da. */
+export async function signToken(store: TokenClock, payload: Record<string, unknown>, seconds: number, audience?: string): Promise<string> {
   const issuedAt = Math.floor(store.now().getTime() / 1000);
-  return new SignJWT(payload)
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + seconds)
-    .sign(signingKey(store.env));
+  const jwt = new SignJWT(payload).setProtectedHeader({ alg: 'HS256' }).setIssuedAt(issuedAt).setExpirationTime(issuedAt + seconds);
+  return (audience ? jwt.setAudience(audience) : jwt).sign(signingKey(store.env));
 }
 
-/** İmzası ve süresi geçerliyse yük, değilse null (hiç fırlatmaz). */
-export async function verifyToken<T>(store: TokenClock, token: string): Promise<T | null> {
+/** İmzası ve süresi (ve verilirse `aud`'u) geçerliyse yük, değilse null (hiç fırlatmaz). */
+export async function verifyToken<T>(store: TokenClock, token: string, audience?: string): Promise<T | null> {
   try {
-    const { payload } = await jwtVerify(token, signingKey(store.env), { currentDate: store.now(), algorithms: ['HS256'] });
+    const { payload } = await jwtVerify(token, signingKey(store.env), {
+      currentDate: store.now(),
+      algorithms: ['HS256'],
+      ...(audience ? { audience } : {}),
+    });
     return payload as T;
   } catch {
     return null;
   }
+}
+
+/** Oturum çerezinin amacı: `pc:session` ya da (eski çerez, geçiş) hiç `aud` yok. Başka amaçlı yük oturum değildir. */
+export function sessionAudience(payload: Record<string, unknown> | null): boolean {
+  return Boolean(payload) && (payload?.aud === undefined || payload.aud === SESSION_AUDIENCE);
 }
 
 export function cookieOptions(env: { secureCookies: boolean }, seconds: number): CookieOptions {
@@ -83,17 +96,20 @@ export function sessionSeconds(role: 'pt' | 'client'): number {
  * kod anı `joinedAt` da: şifreyle birlikte kalktı).
  */
 export function clientSessionOf(payload: Record<string, unknown> | null): ClientSession | null {
-  if (payload?.role !== 'client' || typeof payload.clientId !== 'string' || typeof payload.accessVersion !== 'number') return null;
+  if (!sessionAudience(payload) || payload?.role !== 'client' || typeof payload.clientId !== 'string' || typeof payload.accessVersion !== 'number') return null;
   return { role: 'client', clientId: payload.clientId, accessVersion: payload.accessVersion };
 }
 
 /**
- * Kayan oturumun yenilendiği istekler: yalnız danışan sayfalarının GET'i (`/me` ve altı; sayfa ve RSC istekleri). Oturum
- * yazan ya da silen uçlar (`/api/join`, `/api/auth/logout`, `/giris`'in aktarımı) dışarıda: proxy'nin yazdığı çerez aynı
- * yanıtta onların yazdığıyla çakışmasın (eski oturum yeniden yazılıp çıkışı ya da yeni kuşağı ezmesin).
+ * Kayan oturumun yenilendiği istekler: yalnız danışan sayfalarına (`/me` ve altı) gerçek gezinme (GET,
+ * `Sec-Fetch-Mode: navigate`, ön yükleme değil). Oturum yazan ya da silen uçlar (`/api/join`, `/api/auth/logout`,
+ * `/giris`'in aktarımı) dışarıda: proxy'nin yazdığı çerez aynı yanıtta onların yazdığıyla çakışmasın. RSC istekleri
+ * ve ön yüklemeler de dışarıda: çıkışla aynı anda yolda olan bir istek, çıkışın sildiği çerezi geç gelen yanıtla yeniden
+ * yazmasın. `Sec-Fetch-Mode` göndermeyen eski tarayıcıda oturum kaymaz (400 günde biter).
  */
-export function refreshesClientSession(method: string, path: string): boolean {
-  return method === 'GET' && (path === '/me' || path.startsWith('/me/'));
+export function refreshesClientSession(request: { method: string; path: string; fetchMode: string | null; prefetch: boolean }): boolean {
+  const { method, path, fetchMode, prefetch } = request;
+  return method === 'GET' && fetchMode === 'navigate' && !prefetch && (path === '/me' || path.startsWith('/me/'));
 }
 
 /**
@@ -116,7 +132,9 @@ export type RefreshStore = {
  * yeniden imzalanır, çerez 400 günle yeniden yazılır. Yalnız imzası, süresi, rolü ve alanları geçerli danışan oturumu
  * yenilenir; PT çerezine ve eski düzenin PT çerezindeki danışan yüküne dokunulmaz. Kayıt burada okunmaz (proxy her
  * istekte çalışır, GitHub'a gitmez): erişimin hâlâ açık olup olmadığına her danışan ekranı kaydı okurken bakar
- * (`sessionClient`). Kuşak değişmediği için erişimi kapatılmış oturum yenilense de açmaz. Yazıldıysa true.
+ * (`sessionClient`). Kuşak değişmediği için erişimi kapatılmış oturum yenilense de açmaz; böyle bir çerezi danışan
+ * ekranının kapısı siler (`/api/auth/erisim-kapandi`). Amaçsız (`aud`) eski çerez bir günü beklemeden yenilenir, amaçla
+ * yeniden imzalanır. Yazıldıysa true.
  */
 export async function refreshClientSession(store: RefreshStore): Promise<boolean> {
   const token = store.cookies.get(CLIENT_COOKIE);
@@ -125,8 +143,8 @@ export async function refreshClientSession(store: RefreshStore): Promise<boolean
   const session = clientSessionOf(payload);
   if (!payload || !session) return false;
   const age = Math.floor(store.now().getTime() / 1000) - (typeof payload.iat === 'number' ? payload.iat : 0);
-  if (age < CLIENT_REFRESH_SECONDS) return false;
+  if (age < CLIENT_REFRESH_SECONDS && payload.aud === SESSION_AUDIENCE) return false;
   const seconds = sessionSeconds('client');
-  store.cookies.set(CLIENT_COOKIE, await signToken(store, { ...session }, seconds), cookieOptions(store.env, seconds));
+  store.cookies.set(CLIENT_COOKIE, await signToken(store, { ...session }, seconds, SESSION_AUDIENCE), cookieOptions(store.env, seconds));
   return true;
 }
