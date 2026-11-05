@@ -23,8 +23,8 @@ type Issued = { code: string; expiresAt: string; url: string };
 /**
  * Kare kod üretir ve gösterir. Birincil öğe kare kod ve bağlantı; 8 haneli kod ikincil (bağlantı
  * açılmazsa elle yazılır). Kod yalnız bu bileşenin belleğinde yaşar: repo'ya özeti yazılır, sayfadan
- * çıkınca bir daha gösterilemez — gerekirse yenisi üretilir. Yeni kare kod aynı zamanda şifre
- * sıfırlamanın tek yolu: danışan onunla girip yeni şifre belirler (SPEC §5).
+ * çıkınca bir daha gösterilemez — gerekirse yenisi üretilir. Şifre yok: yeni telefon, uygulamayı silme ya da
+ * çıkıştan sonra danışan yeniden girmek için yeni kare kod okutur (SPEC §5).
  */
 export function InvitePanel({
   clientId,
@@ -37,7 +37,7 @@ export function InvitePanel({
   clientName: string;
   /** Geçerli, kullanılmamış bir davet var: yenisi onu geçersiz kılar. */
   hasPending: boolean;
-  /** Danışan zaten girdi: yeni kare kod şifre sıfırlamak içindir, açık oturumu kapatmaz. */
+  /** Danışan zaten girdi: yeni kare kod yeni telefon ya da tekrar giriş içindir, açık oturumu kapatmaz. */
   joined: boolean;
   /** Uygulama ayarındaki saat dilimi: son kullanma saati PT'nin saatiyle yazılır. */
   timeZone: string;
@@ -74,7 +74,7 @@ export function InvitePanel({
         {again ? t.generateAgain : t.generate}
       </Button>
       {again ? (
-        <p className="text-xs text-muted-foreground">{t.passwordReset}</p>
+        <p className="text-xs text-muted-foreground">{t.newDevice}</p>
       ) : null}
     </div>
   );

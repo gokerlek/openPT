@@ -1,8 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { Field as FormField, Form, setInput, useForm } from '@formisch/react';
-import { rememberClient } from '@/app/giris/remembered-client';
 import { useMessages } from '@/i18n/client';
 import { authMessages } from '@/i18n/messages/auth';
 import { Button } from '@/components/ui/button';
@@ -16,23 +14,19 @@ import { joinSchema, type JoinInput } from '@/lib/schemas/auth';
 
 /**
  * Kare kodla girişin birinci adımı: davet kodunu kullanır. Kare koddan gelen kod hazır doldurulur;
- * elle de yazılabilir. Kod kullanılınca kimlik telefona yazılır ve sayfa ikinci adıma (şifre
- * belirleme) geçer: adresten kod düşer, yenilense de kod yeniden denenmez. Hata alanın altında.
+ * elle de yazılabilir. Kod kullanılınca oturum açılır ve sayfa ikinci adıma (uygulamayı ana ekrana ekle)
+ * geçer: adresten kod düşer, yenilense de kod yeniden denenmez. Geçiş tam sayfa yüklemesiyle: yeni sayfanın
+ * manifest bağlantısı aktarım anahtarını taşır, iPhone ana ekrana eklerken onu okur. Hata alanın altında.
  */
 export function JoinForm({ clientId, initialCode }: { clientId: string; initialCode: string }) {
   const t = useMessages(authMessages).join;
-  const router = useRouter();
   const form = useForm({ schema: joinSchema, initialInput: { code: initialCode } });
 
   const join = useServiceMutation({
     fn: ({ code }: JoinInput) =>
       fetchJson<{ ok: true }>('/api/join', { method: 'POST', body: JSON.stringify({ clientId, code }) }),
     onSuccess: () => {
-      rememberClient(clientId);
-      const next = `/join?c=${encodeURIComponent(clientId)}`;
-      // Kod elle yazıldıysa adres zaten bu: sayfa sunucudan yeniden çizilsin.
-      if (`${window.location.pathname}${window.location.search}` === next) router.refresh();
-      else router.replace(next);
+      window.location.replace(`/join?c=${encodeURIComponent(clientId)}`);
     },
     notify: 'none',
   });

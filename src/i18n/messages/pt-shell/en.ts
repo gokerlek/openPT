@@ -35,7 +35,7 @@ const en: Shape<typeof tr> = {
       clientAppTitle: 'Client app',
       clientAppBody: {
         before:
-          "The client scans the invite QR code with their phone camera, sets a password and adds the app to their home screen by following the steps on screen. It's a separate icon from the dashboard; both can sit on the same phone. The steps are also on each client's ",
+          "The client scans the invite QR code with their phone camera and adds the app to their home screen by following the steps on screen; the app signs them in by itself. It's a separate icon from the dashboard; both can sit on the same phone. The steps are also on each client's ",
         link: 'invite screen',
         after: '.',
       },

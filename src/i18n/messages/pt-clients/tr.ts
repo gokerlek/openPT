@@ -65,23 +65,12 @@ const tr = {
     pending: 'Davet bekliyor',
     expired: 'Davetin süresi doldu',
     locked: 'Davet kilitlendi',
-    password: {
-      set: 'şifre belirledi',
-      none: 'şifresi yok',
-      locked: 'çok sayıda yanlış deneme',
-    },
-    /** Rozet: durum, katılmışsa şifre bilgisiyle. */
-    badge: (state: string, password: string) => `${state} · ${password}`,
-    /** `secret`: şifre durumu (`passwordState`); `lockedAt`: kilidin anı, `newCodeExpires`: yeni cihaz kodunun son kullanması. */
-    joinedDetail: (secret: 'set' | 'locked' | 'none', lockedAt: string, first: string, newCodeExpires: string | null) =>
-      `${
-        secret === 'set'
-          ? 'Şifreyle giriyor.'
-          : secret === 'locked'
-            ? `Şifresiyle çok sayıda yanlış deneme yapıldı (${lockedAt}); şifre girişi kapandı. Yeni kare kod üret, danışan yeni şifre belirlesin.`
-            : 'Şifresi yok: çıkış yaparsa yeniden girmek için yeni kare kod gerekir.'
-      } İlk giriş: ${first}.${newCodeExpires ? ` Yeni kare kod bekliyor (son kullanma ${newCodeExpires}); danışan onunla girip yeni şifre belirler.` : ''}`,
-    revokedDetail: (at: string) => `Erişim ${at} tarihinde kapatıldı; eski şifresi de açmaz. Yeniden girmesi için yeni kare kod üret.`,
+    /** `newCodeExpires`: yeni telefon için üretilmiş, henüz kullanılmamış kodun son kullanması. */
+    joinedDetail: (first: string, newCodeExpires: string | null) =>
+      `Kare kodla girdi; sen erişimini kapatana ya da kendisi çıkış yapana kadar girişli kalır. İlk giriş: ${first}.${
+        newCodeExpires ? ` Yeni kare kod bekliyor (son kullanma ${newCodeExpires}): yeni telefon ya da tekrar giriş için.` : ''
+      }`,
+    revokedDetail: (at: string) => `Erişim ${at} tarihinde kapatıldı: danışan her yerden çıktı. Yeniden girmesi için yeni kare kod üret.`,
     usedDetail: (at: string | null) => (at ? `Danışan ${at} tarihinde kare kodla girdi.` : 'Danışan kare kodla girdi.'),
     noneDetail: 'Henüz kare kod üretilmedi.',
     pendingDetail: (expires: string) => `Kare kod henüz kullanılmadı. Son kullanma: ${expires}.`,
@@ -171,7 +160,7 @@ const tr = {
     revokeTrigger: 'Erişimi kapat',
     revokeTitle: (name: string) => `${name} için erişim kapatılsın mı?`,
     revokeBody:
-      'Açık oturumları hemen düşer, kullanılmamış kare kod ve şifresi artık açmaz. Verisi yerinde kalır; yeni kare kodla girip yeni şifre belirler. Yalnız şifresini unuttuysa bunu yapma: davet ekranında yeni kare kod yeter.',
+      'Danışan her yerden çıkar: açık oturumları hemen düşer; ana ekrandaki uygulaması da kullanılmamış kare kod da artık açmaz. Verisi yerinde kalır; yeniden girmesi için yeni kare kod üretirsin. Yalnız telefonunu değiştirdiyse bunu yapma: davet ekranında yeni kare kod yeter.',
     cancel: 'Vazgeç',
     revoked: 'Erişim kapatıldı. Yeniden girmesi için yeni kare kod üret.',
     delete: 'Sil',
@@ -261,32 +250,31 @@ const tr = {
     title: 'Davet',
     back: 'Genel',
     description: (name: string) =>
-      `${name} telefon kamerasıyla kare kodu okutur, şifresini belirler ve uygulamayı ana ekrana ekler; sonra ana ekrandaki simgeden şifresiyle girer. GitHub hesabı gerekmez.`,
+      `${name} telefon kamerasıyla kare kodu bir kez okutur ve uygulamayı ana ekrana ekler; sen erişimini kapatana kadar girişli kalır. Şifre ve GitHub hesabı gerekmez.`,
     archivedTitle: 'Danışan arşivde',
     archivedBody: 'Arşivdeki danışana davet üretilemez. Önce durumunu “Aktif” yap.',
     stateTitle: 'Giriş durumu',
     howTitle: 'Nasıl katılır',
-    howSummary: 'Danışana söylenecek sıra: “Telefon kamerasıyla kodu okut → şifreni belirle → uygulamayı ana ekrana ekle.”',
+    howSummary: 'Danışana söylenecek sıra: “Telefon kamerasıyla kodu okut → uygulamayı ana ekrana ekle.”',
     /** Adımlar; sonuncusunda "Erişimi kapat" rozeti araya girer. */
     steps: [
       'Danışan telefonunun kamerasıyla kare kodu okutur ya da bağlantıyı açar; kod hazır gelir, “Devam”a dokunur.',
-      'Kendine şifre belirler.',
       'Ekran uygulamayı ana ekrana eklemeyi adım adım gösterir: Android’de “Uygulamayı yükle”, iPhone’da Safari’de Paylaş → Ana Ekrana Ekle → Ekle. Atlarsa Bugün ekranının üstünde yeniden görür.',
-      'Sonraki girişleri ana ekrandaki simgeden, şifreyle. Oturumu 30 gün açık kalır; kod bir kez kullanılır.',
-      'Şifresini unutursa PT’ye söyler, PT yeni kare kod üretir. Kod kullanılınca eski şifre geçersiz olur, danışan yeni şifre belirler.',
+      'Uygulama ana ekrandaki simgeden açılır ve kendiliğinden girer. Oturum sen erişimini kapatana kadar sürer (400 gün hiç açılmazsa biter); kod bir kez kullanılır.',
+      'Yeni telefon, uygulamayı silme ya da çıkış: danışan sana söyler, sen yeni kare kod üretirsin.',
     ],
-    lastStep: { before: 'Telefonunu kaybederse danışan düzenlenip ', badge: 'Erişimi kapat', after: ' denir (oturumları ve şifresi geçersiz olur), sonra yeni kare kod üretilir.' },
+    lastStep: { before: 'Telefonunu kaybederse danışan düzenlenip ', badge: 'Erişimi kapat', after: ' denir (her yerden çıkar), sonra yeni kare kod üretilir.' },
     panel: {
       generate: 'Kare kod üret',
       generateAgain: 'Yeni kare kod üret',
-      passwordReset: 'Danışan şifresini unuttuysa yeni kare kodla girer ve yeni şifre belirler; kod kullanılınca eski şifre açmaz.',
+      newDevice: 'Yeni telefon ya da tekrar giriş için: danışan yeni kare kodu okutur. Açık oturumları kapanmaz.',
       joinedTitle: (name: string) => `${name} zaten katıldı`,
       pendingTitle: 'Bekleyen bir kare kod var',
       noneTitle: 'Henüz kare kod yok',
       joinedBody:
-        'Şifresiyle girer, yeni kare kod gerekmez. Yeni kod kullanılınca eski şifresi açmaz; açık oturumları kapanmaz. Telefonu kaybolduysa önce düzenleme sayfasından erişimi kapat.',
+        'Girişli kalır, yeni kare kod gerekmez. Yeni telefon, uygulamayı silme ya da çıkıştan sonra yeni kare kod üret; açık oturumları kapanmaz. Telefonu kaybolduysa önce düzenleme sayfasından erişimi kapat.',
       pendingBody: 'Kodun kendisi saklanmadığı için yeniden gösterilemez. Yenisini üretirsen eskisi anında geçersiz olur.',
-      noneBody: (name: string) => `${name} kare kodu okutur, şifresini belirler ve uygulamayı ana ekrana ekler. Kod tek kullanımlıktır.`,
+      noneBody: (name: string) => `${name} kare kodu okutur ve uygulamayı ana ekrana ekler. Kod tek kullanımlıktır.`,
       codeTitle: (name: string) => `${name} için kare kod`,
       expires: (at: string) => `Son kullanma: ${at}`,
       qrLabel: (name: string) => `${name} için davet kare kodu`,
@@ -296,7 +284,7 @@ const tr = {
       copyFailed: 'Kopyalanamadı. Bağlantıyı elle seç.',
       manualTitle: 'Bağlantı açılmıyorsa kodu elle gir',
       manualHint: 'Kare kodla açılan ekranda kod hazır gelir; gelmezse danışan bu kodu yazar.',
-      once: (name: string) => `Bu kod bir daha gösterilmez. Bağlantıyı yalnız ${name} ile paylaş: kimde olursa o girer ve şifre belirler.`,
+      once: (name: string) => `Bu kod bir daha gösterilmez. Bağlantıyı yalnız ${name} ile paylaş: kimde olursa o girer.`,
     },
   },
   /** Antrenmanlar sekmesi ve antrenman detayı (`[id]/sessions/**`, `lib/pt-sessions.ts`). */

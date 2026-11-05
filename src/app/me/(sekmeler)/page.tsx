@@ -4,7 +4,7 @@ import { clientHomeMessages } from '@/i18n/messages/client-home';
 import { getLocale, getMessages } from '@/i18n/server';
 import { loadTodayCare } from '@/lib/client-care';
 import { clientStartPath } from '@/lib/client-manifest';
-import { canRecordHealth, canSetPassword, healthConsentState, outdatedHealthFields } from '@/lib/client-status';
+import { canRecordHealth, healthConsentState, outdatedHealthFields } from '@/lib/client-status';
 import { readAppConfig } from '@/lib/config';
 import { todayIn } from '@/lib/format';
 import { currentClient } from '@/lib/guards';
@@ -13,10 +13,8 @@ import { createHandoffToken, readClientSession } from '@/lib/session';
 import { AfterCheck } from '../after-check';
 import { ClientHeader } from '../client-header';
 import { ConsentCard } from '../consent-card';
-import { PasswordCard } from '../password-card';
 import { ProgramCard } from '../program-card';
 import { ProposalOutcomes } from '../proposal-outcomes';
-import { RememberClient } from '../remember-client';
 import { TodayWorkout, WaterCard, WorkoutProgramProvider } from '../today-workout';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -31,7 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * durur, verilmiş sağlık onayı Ayarlar'da. Altında sıradaki antrenman ("Antrenmana başla", "bu hafta
  * x/3") ya da yarım kalan antrenman, ve bugünkü su (tasarım §0, §2.1); antrenörünün önerilerine kararı
  * (tasarım §6.4). Antrenmandan 10 dk – 24 saat sonra üstte "Antrenman ne kadar zordu?" kartı (§2.9).
- * Uygulama olarak açılmamışsa en üstte (karar bekleyen onay ve şifreden sonra) "Uygulamayı ana ekrana ekle"
+ * Uygulama olarak açılmamışsa en üstte (karar bekleyen onaydan sonra) "Uygulamayı ana ekrana ekle"
  * (tasarım `2026-11-05-mobil-uygulama-ve-kolay-kurulum-design.md`, Paket A).
  */
 export default async function MePage({ searchParams }: { searchParams: Promise<{ program?: string | string[] }> }) {
@@ -48,7 +46,6 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
 
   return (
     <main className="flex flex-col gap-6">
-      <RememberClient id={client.id} />
       <ClientHeader client={client} appName={config.appName} title={clientHomeMessages(locale).home.greeting(firstName)} />
 
       {/* Onay bekliyorsa ilk iş o: karar verilmeden sağlık ekranları açılmaz. */}
@@ -59,11 +56,6 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           outdated={outdatedHealthFields(client)}
           continuing={client.modules.health.fields.filter((field) => canRecordHealth(client, field))}
         />
-      ) : null}
-
-      {/* Şifresi yoksa ya da bu oturum yeni kare kodla açıldıysa (60 dk): zorunlu değil ama görünür. */}
-      {canSetPassword(client.access, session ?? {}, new Date()) ? (
-        <PasswordCard reset={Boolean(client.access.passwordSetAt)} />
       ) : null}
 
       {/* Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o telefonda) hiç çizilmez. Başka tarayıcıda açılacak adres girişe anahtarla gider. */}

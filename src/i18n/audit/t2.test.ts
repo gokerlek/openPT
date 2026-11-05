@@ -49,8 +49,8 @@ const SOURCES = [
   ...['invite', 'revoke', 'live'].flatMap((name) => walk(join(SRC, 'app', 'api', 'clients', '[id]', name))),
   ...[
     'clients', 'clients-core', 'client-record', 'client-status', 'attention', 'notices', 'notices-store', 'live-store', 'live-text',
-    'pt-sessions', 'pt-login', 'session', 'session-core', 'guards', 'client-auth', 'client-auth-routes', 'client-access',
-    'password-rules', 'mail', 'env', 'config', 'config-update', 'github-oauth', 'theme-palette', 'client-card-extras',
+    'pt-sessions', 'pt-login', 'session', 'session-core', 'session-token', 'handoff', 'guards', 'client-auth-routes', 'client-access',
+    'mail', 'env', 'config', 'config-update', 'github-oauth', 'theme-palette', 'client-card-extras',
   ].map((name) => join(LIB, `${name}.ts`)),
   ...['github', 'installation', 'updates'].flatMap((name) => walk(join(LIB, name))),
   ...['auth', 'setup', 'config', 'client'].map((name) => join(LIB, 'schemas', `${name}.ts`)),
@@ -74,7 +74,6 @@ const ALLOW: readonly { file: string; text: RegExp; reason: string }[] = [
   { file: 'src/app/dashboard/settings/updates/update-panel.tsx', text: /^v$/, reason: 'sürüm numarasının "v" öneki' },
   { file: 'src/app/api/setup/status/route.ts', text: /^uygulama$/, reason: '`/api/setup/status` yanıtının Türkçe anahtar değeri (JSON sözleşmesi, ekranda yazılmaz)' },
   { file: 'src/app/api/auth/otp/route.ts', text: /^e-posta gönderilemedi\.$/, reason: 'giriş kodu gönderilemeyince yalnız sunucu günlüğüne yazılan sebep' },
-  { file: 'src/lib/password-rules.ts', text: /^antrenman$/, reason: 'yaygın şifre listesinde bir şifre (veri)' },
   {
     file: 'src/lib/schemas/setup.ts',
     text: /^(Tema|Nane|Gökyüzü|Lavanta|Gül|Kehribar|Turuncu|Grafit)$/,
@@ -91,7 +90,7 @@ const ALLOW: readonly { file: string; text: RegExp; reason: string }[] = [
   // önbellek (`unstable_cache`) ya da arka plan işi içinde yazılırlar (istek dili okunamaz).
   {
     file: 'src/lib/clients-core.ts',
-    text: /^(Danışan (güncellendi|durumu değişti|silindi|giriş yaptı|şifre belirledi)|Yeni davet kodu|Davet kullanıldı|Kare kodla girildi: eski şifre geçersiz|Danışanın erişimi kapatıldı|Aktarım anahtarı kullanıldı|Şifreyle giriş (denendi|yapıldı)|Şifre girişi kapandı: çok sayıda yanlış deneme|Sağlık verisi onayı (verildi|geri çekildi))$/,
+    text: /^(Danışan (güncellendi|durumu değişti|silindi|giriş yaptı)|Yeni davet kodu|Davet kullanıldı|Danışanın erişimi kapatıldı|Aktarım anahtarı kullanıldı|Sağlık verisi onayı (verildi|geri çekildi))$/,
     reason: 'veri reposu commit mesajı',
   },
   { file: 'src/lib/clients.ts', text: /^(Danışan kaydı oluşturuldu|Danışan eklendi)$/, reason: 'veri reposu commit mesajı' },

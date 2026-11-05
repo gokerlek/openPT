@@ -11,25 +11,6 @@ export const INVITE_TTL_DAYS = 7;
 /** Bu kadar yanlış denemeden sonra davet kilitlenir; PT yenisini üretir. */
 export const INVITE_MAX_ATTEMPTS = 5;
 
-/**
- * Danışan şifresi (SPEC §5): ilk giriş kare kodla, sonrakiler şifreyle. En az 8 karakter; üst
- * sınır, çok uzun girdiyle sunucudaki özet hesabı yorulmasın diye.
- */
-export const PASSWORD_MIN_LENGTH = 8;
-export const PASSWORD_MAX_LENGTH = 128;
-/** Bu kadar yanlış şifreden sonra giriş kısa süreliğine kilitlenir… */
-export const LOGIN_MAX_ATTEMPTS = 5;
-/** …ilk kilitte bu kadar dakika; her yeni kilitte iki katı (en fazla 24 saat)… */
-export const LOGIN_LOCK_MINUTES = 15;
-export const LOGIN_LOCK_MAX_MINUTES = 24 * 60;
-/** …ve bu kadarıncı kilitte şifre girişi kapanır: yalnız yeni kare kod açar. */
-export const LOGIN_MAX_LOCKS = 3;
-/**
- * Kare kodu kullanan oturum şifreyi bu kadar dakika içinde belirleyebilir (SPEC §5). Sonra izin
- * kapanır: danışan şifre adımını atlarsa pencere açık kalmaz.
- */
-export const PASSWORD_SET_WINDOW_MINUTES = 60;
-
 /** Elle girilen kodda boşluk ve tire olabilir: "1234 5678" → "12345678". */
 export function normalizeInviteCode(input: string): string {
   return input.replace(/[\s-]/g, '');
@@ -62,8 +43,6 @@ export type AccessState = 'joined' | 'revoked' | InviteStatus;
 type Access = {
   lastJoinAt?: string | undefined;
   revokedAt?: string | undefined;
-  passwordSetAt?: string | undefined;
-  loginLockedAt?: string | undefined;
 };
 
 /**
@@ -104,42 +83,6 @@ export function indexWithStatus(items: ClientIndexEntry[], id: string, status: C
   const row = items.find((item) => item.id === id);
   if (!row || row.status === status) return null;
   return items.map((item) => (item.id === id ? { ...item, status } : item));
-}
-
-/**
- * Danışanın açan bir şifresi var mı (PT ekranı, `/me`'deki çıkış uyarısı). Kayıttaki an yalnız
- * bilgi: özeti danışan repo'sundaki `auth.json`'da. Şifreden SONRA kare kodla girilmişse o şifre
- * artık açmaz (kod kullanılınca `auth.json` silinir); "Erişimi kapat" anı zaten siler.
- */
-export function hasPassword(access: Access): boolean {
-  return passwordState(access) === 'set';
-}
-
-/**
- * Şifrenin PT ekranındaki durumu: `none` (hiç yok, ya da sonradan kare kodla girildi: eskisi açmaz),
- * `locked` (çok sayıda yanlış deneme; şifre girişi kapandı, yalnız yeni kare kod açar), `set`.
- */
-export function passwordState(access: Access): 'none' | 'set' | 'locked' {
-  if (!access.passwordSetAt || (access.lastJoinAt && access.lastJoinAt > access.passwordSetAt)) return 'none';
-  if (access.loginLockedAt && access.loginLockedAt >= access.passwordSetAt) return 'locked';
-  return 'set';
-}
-
-/** Oturumun kare kodla açıldığı an (`/api/join` yazar); şifreyle açılan oturumda yok. */
-export type PasswordSession = { joinedAt?: string | undefined };
-
-/**
- * Bu oturum şimdi şifre belirleyebilir mi (SPEC §5). İzin kayda değil OTURUMA bağlı:
- * - danışan hiç şifre belirlemediyse (ilk katılım, eski akış, erişim kapatıldıktan sonra): evet;
- * - yoksa yalnız şifreden SONRA kare kodu kullanan oturum ve yalnız o andan sonraki 60 dk.
- * Şifreyle açılan oturum (`joinedAt` yok) ve yeni kare koddan önce açılmış eski oturumlar
- * (başka cihaz, çalınmış telefon) şifreyi değiştiremez.
- */
-export function canSetPassword(access: Access, session: PasswordSession, now: Date): boolean {
-  if (!access.passwordSetAt) return true;
-  if (!session.joinedAt || session.joinedAt <= access.passwordSetAt) return false;
-  const elapsed = now.getTime() - Date.parse(session.joinedAt);
-  return elapsed >= 0 && elapsed < PASSWORD_SET_WINDOW_MINUTES * 60 * 1000;
 }
 
 /** Katılmış danışana yeni cihaz için üretilmiş, henüz kullanılmamış kod var mı. */

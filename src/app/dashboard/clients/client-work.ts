@@ -6,7 +6,7 @@ import { accessState, healthConsentState, type AccessState, type HealthConsentSt
 import type { Client, Invite } from '../../../lib/schemas/client.ts';
 
 /**
- * Danışan listesinde satırın durumu: giriş (`AccessBadge`, şifre bilgisiyle) ve sağlık onayından
+ * Danışan listesinde satırın durumu: giriş (`AccessBadge`) ve sağlık onayından
  * bekleyen iş (SPEC §6; kullanılabilirlik taraması 12). Veri listede zaten okunanlardan: danışan
  * kaydı ve davet dosyası. Program listede okunmadığı için "programı yok" burada yok (her danışan
  * için ek bir okuma gerekirdi).

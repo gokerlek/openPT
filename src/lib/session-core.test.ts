@@ -278,19 +278,17 @@ describe('oturumlar', () => {
     assert.ok(browser.sets.every((cookie) => cookie.options.httpOnly && cookie.options.secure && cookie.options.sameSite === 'lax'));
   });
 
-  test('danışan oturumu kare kod anını taşır; şifreyle açılan oturumda alan hiç yok', async () => {
+  test('eski çerezdeki kare kod anı (şifre düzeninden kalma) okunur ama oturuma taşınmaz', async () => {
     const gh = fakeGithub();
     const clock = fakeClock();
-    const client = seedClient(gh, clock);
-    const byCode = fakeBrowser();
-    const joinedAt = clock.now().toISOString();
-    await createSession(sessionStore(gh, clock, byCode), { role: 'client', clientId: client.id, accessVersion: 1, joinedAt });
-    assert.deepEqual(await readClientSession(sessionStore(gh, clock, byCode)), { role: 'client', clientId: client.id, accessVersion: 1, joinedAt });
-    const byPassword = fakeBrowser();
-    await createSession(sessionStore(gh, clock, byPassword), { role: 'client', clientId: client.id, accessVersion: 1 });
-    const session = await readClientSession(sessionStore(gh, clock, byPassword));
-    assert.deepEqual(session, { role: 'client', clientId: client.id, accessVersion: 1 });
-    assert.equal(session !== null && 'joinedAt' in session, false);
+    const at = Math.floor(clock.now().getTime() / 1000);
+    const legacy = await new SignJWT({ role: 'client', clientId: 'c_abc12345', accessVersion: 1, joinedAt: clock.now().toISOString() })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuedAt(at)
+      .setExpirationTime(at + 30 * 24 * 60 * 60)
+      .sign(new TextEncoder().encode(TEST_ENV.secret));
+    const browser = fakeBrowser({ [CLIENT_COOKIE]: legacy });
+    assert.deepEqual(await readClientSession(sessionStore(gh, clock, browser)), { role: 'client', clientId: 'c_abc12345', accessVersion: 1 });
   });
 
   test('e-postayla açılmış PT oturumu yedek yol kapanınca düşer; GitHub oturumu durur', async () => {

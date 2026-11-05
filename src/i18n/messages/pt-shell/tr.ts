@@ -43,7 +43,7 @@ const tr = {
       /** Bağlantı metni araya girer: önce + bağlantı + sonra. */
       clientAppBody: {
         before:
-          'Danışan davet kare kodunu telefon kamerasıyla okutur, şifresini belirler ve ekrandaki adımlarla uygulamayı ana ekrana ekler. Panelden ayrı bir simgedir; ikisi aynı telefonda da durabilir. Sıra her danışanın ',
+          'Danışan davet kare kodunu telefon kamerasıyla okutur ve ekrandaki adımlarla uygulamayı ana ekrana ekler; uygulama kendiliğinden girer. Panelden ayrı bir simgedir; ikisi aynı telefonda da durabilir. Sıra her danışanın ',
         link: 'davet ekranında',
         after: ' da yazar.',
       },

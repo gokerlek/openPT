@@ -23,13 +23,13 @@ import { writeProgramFile } from './programs';
 import { heartRateOf, trainingOf, type Client, type ClientIndexEntry, type ClientInput, type ClientStatus, type HealthField, type Invite } from './schemas/client';
 
 /**
- * Danışanlar (SPEC §3, §5) — GitHub'a ve Next'e bağlama. Akışlar (düzenleme, davet, erişim, onay)
+ * Danışanlar (SPEC §3, §5) — GitHub'a ve Next'e bağlama. Akışlar (düzenleme, davet, aktarım anahtarı, erişim, onay)
  * `clients-core.ts`'te, orada test edilir.
  *
  * Her danışan kendi özel repo'sunda: `client.json` kaydın kendisi (`client-record.ts`), `invite.json`
- * davetin özeti, `auth.json` şifrenin özeti ve deneme sayacı (yalnız burada; uygulama repo'suna hiç
- * yazılmaz), `handoff.json` kullanılmış aktarım anahtarlarının nonce'u (`handoff.ts`), `program.json`
- * danışana özel program (`src/lib/programs.ts`). Uygulama
+ * davetin özeti, `handoff.json` kullanılmış aktarım anahtarlarının nonce özeti (`handoff.ts`; yalnız burada,
+ * uygulama repo'suna hiç yazılmaz), `program.json` danışana özel program (`src/lib/programs.ts`). Eski
+ * kurulumlarda kalan `auth.json` (şifrenin özeti) okunmaz. Uygulama
  * repo'sundaki `data/clients.json` yalnız kimlik ve durum tutar; liste
  * önce oradan, sonra her danışanın kendi repo'sundan okunur (30 danışan → 30 istek).
  */
@@ -37,29 +37,8 @@ import { heartRateOf, trainingOf, type Client, type ClientIndexEntry, type Clien
 export { CLIENT_INDEX_PATH, readClient };
 
 const INVITE_PATH = 'invite.json';
-const AUTH_PATH = 'auth.json';
 const HANDOFF_PATH = 'handoff.json';
 const CLIENT_INDEX_TAG = 'client-index';
-
-/** Danışanın şifreyle giriş özetinin önbellek etiketi: kaydı ya da `auth.json`'u her yazıldığında düşer. */
-const loginTag = (id: string) => `auth-${id}`;
-const dropLoginGate = (id: string) => revalidateTag(loginTag(id), { expire: 0 });
-
-/**
- * Şifreyle girişin ön kararı için özet, Next'in veri önbelleğinde (sunucu örnekleri arasında ortak):
- * kilitli, kapalı, arşivde ya da şifresiz hesaba gelen istekler GitHub'a gitmez. Her yazmada düşer;
- * 60 sn üst sınır, dosya elle değiştirilirse diye. Özette şifrenin özeti yok (`loginGateOf`).
- */
-function readLoginGate(id: string) {
-  return unstable_cache(
-    async () => {
-      const [client, auth] = await Promise.all([readClient(id), readJson<unknown>(clientRepoName(id), AUTH_PATH)]);
-      return core.loginGateOf(client?.client ?? null, auth);
-    },
-    ['client-login-gate', id],
-    { tags: [loginTag(id)], revalidate: 60 },
-  )();
-}
 
 /** Kullanılmış aktarım anahtarlarının önbellek etiketi: `handoff.json` yazılınca ya da repo silinince düşer. */
 const handoffTag = (id: string) => `handoff-${id}`;
@@ -83,7 +62,6 @@ function store(): ClientStore {
     readClient,
     writeClient: async (client, sha, message) => {
       await writeClient(client, sha, message);
-      dropLoginGate(client.id);
       // Bildirim özetinde ad ve okundu bilgisi var (Genel bakış).
       dropNotices(client.id);
     },
@@ -98,17 +76,6 @@ function store(): ClientStore {
       await deleteFile(clientRepoName(id), INVITE_PATH, { sha, message });
       dropNotices(id);
     },
-    readAuth: (id) => readJson<unknown>(clientRepoName(id), AUTH_PATH),
-    writeAuth: async (id, auth, sha, message) => {
-      const written = await writeJson(clientRepoName(id), AUTH_PATH, auth, { sha, message });
-      dropLoginGate(id);
-      return written;
-    },
-    deleteAuth: async (id, sha, message) => {
-      await deleteFile(clientRepoName(id), AUTH_PATH, { sha, message });
-      dropLoginGate(id);
-    },
-    readLoginGate,
     readHandoff: (id) => readJson<unknown>(clientRepoName(id), HANDOFF_PATH),
     readHandoffCached,
     writeHandoff: async (id, log, sha, message) => {
@@ -122,7 +89,6 @@ function store(): ClientStore {
     invalidateIndex: () => revalidateTag(CLIENT_INDEX_TAG, { expire: 0 }),
     deleteRepo: async (id) => {
       await deleteClientRepo(id);
-      dropLoginGate(id);
       dropHandoff(id);
     },
     log: (message) => console.error(message),
@@ -269,24 +235,9 @@ export async function redeemInvite(id: string, code: string): ReturnType<typeof 
   return core.redeemInvite(store(), id, code);
 }
 
-/** Açık bütün oturumları düşürür, bekleyen daveti iptal eder, şifreyi geçersiz kılar. */
+/** Danışanı her yerden çıkarır: açık oturumlar ve bekleyen aktarım anahtarları düşer, bekleyen davet iptal olur. */
 export async function revokeAccess(id: string): Promise<void> {
   await core.revokeAccess(store(), id);
-}
-
-/* --- şifre (ilk giriş kare kodla, sonrakiler şifreyle) --- */
-
-/** Oturumdaki danışanın şifresini belirler; bkz. `clients-core.ts`. Şifre hiçbir yere düz yazılmaz. */
-export async function setClientPassword(
-  session: { clientId: string; accessVersion: number; joinedAt?: string | undefined },
-  password: string,
-): ReturnType<typeof core.setClientPassword> {
-  return core.setClientPassword(store(), session, password);
-}
-
-/** Şifreyle giriş (deneme sayılır, sonra karşılaştırılır); bkz. `clients-core.ts`. */
-export async function loginWithPassword(id: string, password: string): ReturnType<typeof core.loginWithPassword> {
-  return core.loginWithPassword(store(), id, password);
 }
 
 /** Aktarım anahtarını tek kez kullanır (ana ekran uygulamasının ilk açılışı); bkz. `clients-core.ts`. */

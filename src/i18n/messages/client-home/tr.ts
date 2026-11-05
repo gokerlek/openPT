@@ -12,9 +12,6 @@ const tr = {
     title: 'Ayarlar',
     healthTracking: 'Sağlık takibi',
     healthOff: 'Kapalı: antrenörün sağlık takibini açmadı, sağlık kaydı tutulmuyor.',
-    password: 'Şifre',
-    passwordSet: 'Şifren belirli. Unutursan ya da değiştirmek istersen antrenörüne söyle: yeni kare kodla girip yeni şifreni belirlersin.',
-    passwordNone: 'Şifre belirlemek için antrenöründen yeni bir kare kod iste.',
   },
   /** Hesap menüsü ve çıkış (`client-menu.tsx`, `logout-dialog.tsx`). */
   menu: {
@@ -22,20 +19,8 @@ const tr = {
     settings: 'Ayarlar',
     signOut: 'Çıkış yap',
     signOutQuestion: 'Çıkış yapılsın mı?',
-    signOutWithPassword: 'Tekrar girmek için şifren gerekir; şifreni unuttuysan antrenörüne söyle.',
-    signOutWithoutPassword:
-      "Henüz şifre belirlemedin: tekrar girmek için antrenöründen yeni bir kare kod istemen gerekir. İstersen önce Ayarlar'dan şifre belirle.",
+    signOutBody: 'Tekrar girmek için antrenöründen yeni kare kod istemen gerekir.',
     cancel: 'Vazgeç',
-  },
-  /** Şifre kartı (`password-card.tsx`). */
-  password: {
-    resetTitle: 'Yeni şifreni belirle',
-    title: 'Bir dahaki girişin için şifre belirle',
-    resetText: 'Yeni kare kodla girdin; eski şifren artık açmaz. Yeni şifreni belirle.',
-    text: 'Şifren olmazsa çıkış yapınca yeniden girmek için antrenöründen yeni kare kod istemen gerekir.',
-    save: 'Şifreyi kaydet',
-    saved: 'Şifren kaydedildi.',
-    set: 'Şifre belirle',
   },
   /** Program önerilerinin sonuçları (`proposal-outcomes.tsx`). */
   proposals: {

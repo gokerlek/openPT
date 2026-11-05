@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as v from 'valibot';
-import type { KdfVersion } from './client-auth.ts';
-import { loginGateOf, type ClientStore, type LoginGate } from './clients-core.ts';
+import type { ClientStore } from './clients-core.ts';
 import { GithubError } from './github/errors.ts';
 import type { LoginCode } from './pt-login.ts';
 import { clientSchema, type Client } from './schemas/client.ts';
@@ -237,45 +236,23 @@ export function sessionStore(
 
 /**
  * Danışan akışlarının GitHub işleri. `logs` günlüğe yazılanlar, `indexInvalidations` önbellek düşürmeleri.
- * Giriş özeti (`readLoginGate`) Next'in veri önbelleği gibi: ilk okumayı saklar, o danışanın kaydı ya da
- * `auth.json`'u yazılınca düşer (gerçek depo: `auth-<id>` etiketi). Kullanılmış aktarım anahtarları
- * (`readHandoffCached`) da öyle: `handoff.json` yazılınca ya da repo silinince düşer (`handoff-<id>`).
+ * Kullanılmış aktarım anahtarları (`readHandoffCached`) Next'in veri önbelleği gibi: ilk okumayı saklar,
+ * `handoff.json` yazılınca ya da repo silinince düşer (gerçek depo: `handoff-<id>` etiketi).
  */
-export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.secret, { kdf = 1 }: { kdf?: KdfVersion } = {}) {
+export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.secret) {
   const logs: string[] = [];
   let indexInvalidations = 0;
-  const gates = new Map<string, LoginGate>();
   const handoffs = new Map<string, StoredFile | null>();
   const store: ClientStore = {
     secret,
-    // Testler hızlı (ilk) özet sürümüyle; güncel sürümün ayarı `client-auth.test.ts`'te sabit.
-    kdf,
     now: clock.now,
     readClient: (id) => readClientRecord(gh, id),
     writeClient: async (client, sha, message) => {
       await gh.write(clientRepo(client.id), 'client.json', client, { sha, message });
-      gates.delete(client.id);
     },
     readInvite: (id) => gh.read(clientRepo(id), 'invite.json'),
     writeInvite: (id, invite, sha, message) => gh.write(clientRepo(id), 'invite.json', invite, { sha, message }),
     deleteInvite: (id, sha, message) => gh.delete(clientRepo(id), 'invite.json', { sha, message }),
-    readAuth: (id) => gh.read(clientRepo(id), 'auth.json'),
-    writeAuth: async (id, auth, sha, message) => {
-      const written = await gh.write(clientRepo(id), 'auth.json', auth, { sha, message });
-      gates.delete(id);
-      return written;
-    },
-    deleteAuth: async (id, sha, message) => {
-      await gh.delete(clientRepo(id), 'auth.json', { sha, message });
-      gates.delete(id);
-    },
-    readLoginGate: async (id) => {
-      if (!gates.has(id)) {
-        const [client, auth] = await Promise.all([readClientRecord(gh, id), gh.read(clientRepo(id), 'auth.json')]);
-        gates.set(id, loginGateOf(client?.client ?? null, auth));
-      }
-      return structuredClone(gates.get(id) as LoginGate);
-    },
     readHandoff: (id) => gh.read(clientRepo(id), 'handoff.json'),
     readHandoffCached: async (id) => {
       if (!handoffs.has(id)) handoffs.set(id, await gh.read(clientRepo(id), 'handoff.json'));
@@ -294,7 +271,6 @@ export function clientStore(gh: FakeGithub, clock: FakeClock, secret = TEST_ENV.
     },
     deleteRepo: async (id) => {
       await gh.deleteRepo(clientRepo(id));
-      gates.delete(id);
       handoffs.delete(id);
     },
     log: (message) => {

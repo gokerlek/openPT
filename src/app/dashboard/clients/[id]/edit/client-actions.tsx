@@ -26,9 +26,9 @@ import { useServiceMutation } from '@/lib/query/use-service';
 
 /**
  * Düzenleme sayfasının yıkıcı eylemleri (SPEC §6, §11):
- * - "Erişimi kapat": açık oturumlar düşer, bekleyen davet iptal olur, şifre artık açmaz (ör. telefon
- *   kayboldu). Danışan yeni kare kodla girip yeni şifre belirler. Şifreyi unutmak için gerekmez:
- *   yeni kare kod yeter (davet ekranı).
+ * - "Erişimi kapat": danışan her yerden çıkar: açık oturumlar ve ana ekran uygulamasının bekleyen aktarım
+ *   anahtarları düşer, bekleyen davet iptal olur (ör. telefon kayboldu). Danışan yeni kare kodla yeniden girer.
+ *   Yeni telefon için gerekmez: yeni kare kod yeter (davet ekranı).
  * - "Sil": repo ve içindeki her şey gider. PT danışanın adını yazarak doğrular (SPEC §9.2)
  */
 export function ClientActions({ id, name }: { id: string; name: string | null }) {

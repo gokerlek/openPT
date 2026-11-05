@@ -57,21 +57,11 @@ const en: Shape<typeof tr> = {
     pending: 'Invite pending',
     expired: 'Invite expired',
     locked: 'Invite locked',
-    password: {
-      set: 'password set',
-      none: 'no password',
-      locked: 'too many wrong attempts',
-    },
-    badge: (state: string, password: string) => `${state} · ${password}`,
-    joinedDetail: (secret: 'set' | 'locked' | 'none', lockedAt: string, first: string, newCodeExpires: string | null) =>
-      `${
-        secret === 'set'
-          ? 'Signs in with a password.'
-          : secret === 'locked'
-            ? `Too many wrong password attempts were made (${lockedAt}); password sign-in is closed. Create a new QR code so the client can set a new password.`
-            : 'No password: if they sign out, they need a new QR code to sign back in.'
-      } First sign-in: ${first}.${newCodeExpires ? ` A new QR code is waiting (expires ${newCodeExpires}); the client signs in with it and sets a new password.` : ''}`,
-    revokedDetail: (at: string) => `Access was revoked on ${at}; the old password no longer works either. Create a new QR code so they can sign in again.`,
+    joinedDetail: (first: string, newCodeExpires: string | null) =>
+      `Signed in with the QR code; stays signed in until you revoke access or they sign out. First sign-in: ${first}.${
+        newCodeExpires ? ` A new QR code is waiting (expires ${newCodeExpires}) for a new phone or signing in again.` : ''
+      }`,
+    revokedDetail: (at: string) => `Access was revoked on ${at}: the client was signed out everywhere. Create a new QR code so they can sign in again.`,
     usedDetail: (at: string | null) => (at ? `The client signed in with the QR code on ${at}.` : 'The client signed in with the QR code.'),
     noneDetail: "No QR code has been created yet.",
     pendingDetail: (expires: string) => `The QR code hasn't been used yet. Expires: ${expires}.`,
@@ -157,7 +147,7 @@ const en: Shape<typeof tr> = {
     revokeTrigger: 'Revoke access',
     revokeTitle: (name: string) => `Revoke access for ${name}?`,
     revokeBody:
-      "Their open sessions end right away, and an unused QR code and their password stop working. Their data stays; they sign in with a new QR code and set a new password. Don't do this if they only forgot their password: a new QR code on the invite screen is enough.",
+      "Signs the client out everywhere: their open sessions end right away, and neither their home screen app nor an unused QR code works anymore. Their data stays; create a new QR code so they can sign in again. Don't do this if they only got a new phone: a new QR code on the invite screen is enough.",
     cancel: 'Cancel',
     revoked: 'Access revoked. Create a new QR code so they can sign in again.',
     delete: 'Delete',
@@ -246,35 +236,34 @@ const en: Shape<typeof tr> = {
     title: 'Invite',
     back: 'General',
     description: (name: string) =>
-      `${name} scans the QR code with their phone camera, sets a password and adds the app to their home screen; after that they sign in with their password from the home screen icon. No GitHub account is needed.`,
+      `${name} scans the QR code once with their phone camera and adds the app to their home screen; they stay signed in until you revoke access. No password or GitHub account is needed.`,
     archivedTitle: 'Client is archived',
     archivedBody: "Can't create an invite for an archived client. Set their status to “Active” first.",
     stateTitle: 'Sign-in status',
     howTitle: 'How to join',
-    howSummary: 'What to tell the client: “Scan the code with your phone camera → set your password → add the app to your home screen.”',
+    howSummary: 'What to tell the client: “Scan the code with your phone camera → add the app to your home screen.”',
     steps: [
       'The client scans the QR code with their phone camera or opens the link; the code comes filled in, and they tap “Continue”.',
-      'They set a password.',
       "The screen walks them through adding the app to their home screen: on Android “Install app”, on iPhone in Safari Share → Add to Home Screen → Add. If they skip it, they'll see it again at the top of the Today screen.",
-      'Later sign-ins are from the home screen icon, with the password. The session stays open for 30 days; the code can be used once.',
-      "If they forget their password they tell you, and you create a new QR code. When the code is used the old password stops working, and the client sets a new one.",
+      "The app opens from the home screen icon and signs them in by itself. The session lasts until you revoke access (it ends if the app isn't opened for 400 days); the code can be used once.",
+      'New phone, deleted app or signed out: the client tells you and you create a new QR code.',
     ],
     lastStep: {
       before: 'If they lose their phone, edit the client and choose ',
       badge: 'Revoke access',
-      after: ' (their sessions and password stop working), then create a new QR code.',
+      after: ' (they are signed out everywhere), then create a new QR code.',
     },
     panel: {
       generate: 'Create QR code',
       generateAgain: 'Create new QR code',
-      passwordReset: 'If the client forgot their password, they sign in with a new QR code and set a new password; the old password stops working once the code is used.',
+      newDevice: 'For a new phone or signing in again: the client scans the new QR code. Their open sessions stay open.',
       joinedTitle: (name: string) => `${name} has already joined`,
       pendingTitle: 'There is a pending QR code',
       noneTitle: 'No QR code yet',
       joinedBody:
-        "They sign in with their password, so no new QR code is needed. Once a new code is used the old password stops working; open sessions aren't closed. If their phone was lost, revoke access on the edit page first.",
+        "They stay signed in, so no new QR code is needed. After a new phone, a deleted app or signing out, create a new QR code; open sessions aren't closed. If their phone was lost, revoke access on the edit page first.",
       pendingBody: "The code itself isn't stored, so it can't be shown again. If you create a new one, the old one stops working immediately.",
-      noneBody: (name: string) => `${name} scans the QR code, sets a password and adds the app to their home screen. The code can be used once.`,
+      noneBody: (name: string) => `${name} scans the QR code and adds the app to their home screen. The code can be used once.`,
       codeTitle: (name: string) => `QR code for ${name}`,
       expires: (at: string) => `Expires: ${at}`,
       qrLabel: (name: string) => `Invite QR code for ${name}`,
@@ -284,7 +273,7 @@ const en: Shape<typeof tr> = {
       copyFailed: "Couldn't copy. Select the link by hand.",
       manualTitle: "If the link doesn't open, enter the code by hand",
       manualHint: "On the screen opened by the QR code the code comes filled in; if it doesn't, the client types this code.",
-      once: (name: string) => `This code won't be shown again. Share the link only with ${name}: whoever has it can sign in and set a password.`,
+      once: (name: string) => `This code won't be shown again. Share the link only with ${name}: whoever has it can sign in.`,
     },
   },
   sessions: {

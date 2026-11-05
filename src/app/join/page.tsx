@@ -9,14 +9,13 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { LocaleSwitch } from '@/i18n/locale-switch';
 import { authMessages } from '@/i18n/messages/auth';
 import { getMessages } from '@/i18n/server';
-import { canSetPassword } from '@/lib/client-status';
+import { clientStartPath } from '@/lib/client-manifest';
 import { readAppConfig } from '@/lib/config';
 import { CLIENT_ID_PATTERN } from '@/lib/schemas/client';
-import { clientManifestLink, readClientSession, sessionClient } from '@/lib/session';
+import { clientManifestLink, createHandoffToken, readClientSession, sessionClient } from '@/lib/session';
 import { ownText } from '@/lib/own-text';
+import { JoinInstallStep } from './install-step';
 import { JoinForm } from './join-form';
-import { JoinPasswordStep } from './password-step';
-import { PasswordLoginLink } from './password-login-link';
 import { JoinStepLabel } from './step-label';
 
 /**
@@ -30,12 +29,11 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
 }
 
 /**
- * Kare kodla giriş (SPEC §5), üç adım: (1) kod, (2) şifre belirle, (3) uygulamayı ana ekrana ekle → `/me`
- * (2 ve 3 `password-step.tsx`'te; uygulama olarak açıksa 3 atlanır). Kare kod bu adrese
- * `?c=<kimlik>&k=<kod>` ile gelir; kod burada KULLANILMAZ, danışan "Devam"a dokununca kullanılır —
- * mesajlaşma uygulamalarının bağlantı önizlemesi kodu harcamasın. Kod kullanılınca oturum açılır ve
- * sayfa `?c=<kimlik>` ile yeniden çizilir: açık oturumu olan ve şifre belirleyebilen danışan (yeni
- * katılan, PT'nin sıfırladığı ya da eski akışla katılmış) ikinci adımı görür; yenilense de adım kaybolmaz.
+ * Kare kodla giriş (SPEC §5), iki adım: (1) kod, (2) uygulamayı ana ekrana ekle (`install-step.tsx`; uygulama olarak
+ * açıksa atlanır) → `/me`. Kare kod bu adrese `?c=<kimlik>&k=<kod>` ile gelir; kod burada KULLANILMAZ, danışan
+ * "Devam"a dokununca kullanılır — mesajlaşma uygulamalarının bağlantı önizlemesi kodu harcamasın. Kod kullanılınca
+ * oturum açılır ve sayfa `?c=<kimlik>` ile yeniden yüklenir: o danışanın açık oturumu ikinci adımı görür (yenilense de
+ * adım kaybolmaz). Sayfanın manifest'i ve başka tarayıcıda açılacak adres aktarım anahtarını taşır.
  */
 export default async function JoinPage({
   searchParams,
@@ -52,16 +50,15 @@ export default async function JoinPage({
 
   // Adreste kod yoksa açık oturuma bakılır. Hata varsa bakılmaz: /me geçersiz oturumu buraya
   // gönderir, döngü olmasın. PT oturumu engel değil (ayrı çerez). Kodla gelen her zaman birinci
-  // adımı görür: PT'nin yeni kare kodu (şifre sıfırlama) açık oturumda da kullanılabilsin.
-  let passwordFor: string | null = null;
+  // adımı görür: PT'nin yeni kare kodu (yeni telefon, tekrar giriş) açık oturumda da kullanılabilsin.
+  let installPath: string | null = null;
   if (!errorCode && !code) {
     const session = await readClientSession();
     if (session && (!clientId || clientId === session.clientId)) {
       // GitHub'a ulaşılamazsa /me hatayı kendi gösterir.
       const client = await sessionClient(session).catch(() => undefined);
-      if (client === undefined) redirect('/me');
-      if (client && !canSetPassword(client.access, session, new Date())) redirect('/me');
-      if (client) passwordFor = session.clientId;
+      if (client === undefined || (client && !clientId)) redirect('/me');
+      if (client) installPath = clientStartPath(client.id, await createHandoffToken(session));
       else error = errors.erisim ?? null;
     }
   }
@@ -77,8 +74,8 @@ export default async function JoinPage({
           <p className="text-muted-foreground">{t.join.welcome}</p>
         </div>
 
-        {passwordFor ? (
-          <JoinPasswordStep clientId={passwordFor} />
+        {installPath ? (
+          <JoinInstallStep openPath={installPath} />
         ) : (
           <Card>
             {clientId ? (
@@ -111,7 +108,6 @@ export default async function JoinPage({
                   </EmptyHeader>
                 </Empty>
               )}
-              <PasswordLoginLink clientId={clientId} />
             </CardContent>
           </Card>
         )}

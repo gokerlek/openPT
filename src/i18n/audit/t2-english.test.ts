@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import * as v from 'valibot';
 import { clientsSummary, clientWork } from '../../app/dashboard/clients/client-work.ts';
 import { attentionItems, type AttentionFacts } from '../../lib/attention.ts';
-import { originGuard, postGuard, setPasswordRoute } from '../../lib/client-auth-routes.ts';
+import { handoffRoute, originGuard, postGuard } from '../../lib/client-auth-routes.ts';
 import { agoText, liveText } from '../../lib/live-text.ts';
 import { proposalNotices, ptNoticeLabels } from '../../lib/notices.ts';
-import { passwordProblem } from '../../lib/password-rules.ts';
 import { ptChangeLabels } from '../../lib/pt-sessions.ts';
 import { clientFormSchema, clientStatusLabels } from '../../lib/schemas/client.ts';
-import { passwordLoginSchema, setPasswordSchema } from '../../lib/schemas/auth.ts';
+import { joinSchema } from '../../lib/schemas/auth.ts';
 import { setupFormSchema } from '../../lib/schemas/setup.ts';
 import { contrastWarnings, themePresets } from '../../lib/theme-palette.ts';
 import { githubAppManifest, handoffPage, installationProblems } from '../../lib/installation/github-app.ts';
@@ -54,24 +53,10 @@ describe('giriş (auth)', () => {
     english(authMessages('en').routes.handoffGone);
   });
 
-  test('şifre kuralı mesajları', () => {
-    assert.equal(passwordProblem('abc', 'en'), 'Password must be at least 8 characters.');
-    assert.equal(passwordProblem('12345678', 'en'), 'This password is too common and easy to guess. Pick a different one.');
-    assert.equal(passwordProblem('aaaaaaaa', 'en'), "Password can't be a run of sequential or repeated characters.");
-    assert.equal(passwordProblem('x'.repeat(129), 'en'), 'Password can be at most 128 characters.');
-    assert.equal(passwordProblem('mavi-deniz-42', 'en'), null);
-  });
-
   test('şema mesajları isteğin dilinde (valibot `lang`)', () => {
-    const weak = v.safeParse(setPasswordSchema, { password: 'abc', confirm: 'abc' }, langConfig('en'));
-    assert.ok(!weak.success);
-    assert.equal(weak.issues[0]?.message, 'Password must be at least 8 characters.');
-    const mismatch = v.safeParse(setPasswordSchema, { password: 'mavi-deniz-42', confirm: 'baska-sifre-42' }, langConfig('en'));
-    assert.ok(!mismatch.success);
-    assert.equal(mismatch.issues[0]?.message, "Passwords don't match.");
-    const empty = v.safeParse(passwordLoginSchema, { password: '' }, langConfig('en'));
-    assert.ok(!empty.success);
-    assert.equal(empty.issues[0]?.message, 'Enter your password.');
+    const wrong = v.safeParse(joinSchema, { code: '12' }, langConfig('en'));
+    assert.ok(!wrong.success);
+    assert.equal(wrong.issues[0]?.message, 'Enter the 8-digit code.');
   });
 
   test('giriş uçlarının çekirdeği isteğin dilinde', async () => {
@@ -81,8 +66,19 @@ describe('giriş (auth)', () => {
       status: 415,
       body: { error: 'The request must be JSON.' },
     });
-    const unauthenticated = await setPasswordRoute({ session: null, setPassword: async () => ({ ok: false, reason: 'session' }), log: () => {}, locale: 'en' }, {});
-    assert.deepEqual(unauthenticated, { status: 401, body: { error: 'Your session has expired. Sign in again.' } });
+    const gone = await handoffRoute(
+      {
+        session: null,
+        readToken: async () => null,
+        isKnownClient: async () => true,
+        consume: async () => ({ ok: false, reason: 'used' }),
+        createSession: async () => {},
+        log: () => {},
+        locale: 'en',
+      },
+      { clientId: 'c_abc12345', token: 'a.b.c' },
+    );
+    assert.deepEqual(gone, { status: 410, body: { error: "This sign-in link isn't valid anymore. Ask your trainer for a new QR code." } });
   });
 });
 
@@ -115,14 +111,14 @@ describe('danışan kayıtları (pt-clients)', () => {
     assert.equal(clientsSummary([{ status: 'active', work: null }], 'en'), '1 client · 1 active');
   });
 
-  test('davet adımları: beş adım ve son adımda rozet metni', () => {
+  test('davet adımları: dört adım (şifre adımı yok) ve son adımda rozet metni', () => {
     const en = ptClientsMessages('en').invite;
     const tr = ptClientsMessages('tr').invite;
     assert.equal(en.steps.length, tr.steps.length);
-    assert.equal(en.steps.length, 5);
+    assert.equal(en.steps.length, 4);
     for (const step of en.steps) english(step);
     assert.equal(en.lastStep.badge, 'Revoke access');
-    assert.equal(en.lastStep.before + en.lastStep.badge + en.lastStep.after, 'If they lose their phone, edit the client and choose Revoke access (their sessions and password stop working), then create a new QR code.');
+    assert.equal(en.lastStep.before + en.lastStep.badge + en.lastStep.after, 'If they lose their phone, edit the client and choose Revoke access (they are signed out everywhere), then create a new QR code.');
   });
 
   test('antrenman değişikliği etiketleri', () => {
@@ -274,6 +270,6 @@ describe('sözcük seçimi ve çoğullar (sözlük kararları)', () => {
     assert.equal(clients.actions.revokeTrigger, 'Revoke access');
     assert.equal(clients.actions.revokeTitle('Ada'), 'Revoke access for Ada?');
     assert.equal(clients.errors.revokeFailed, "Couldn't revoke access.");
-    assert.equal(authMessages('en').join.passwordStep.savedBody, 'Your password is saved. Open your program full screen from the home screen icon, without the browser bar.');
+    assert.equal(authMessages('en').join.installStep.title, 'Add the app to your home screen');
   });
 });

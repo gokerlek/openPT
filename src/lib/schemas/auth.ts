@@ -1,9 +1,7 @@
 import * as v from 'valibot';
-import { DEFAULT_LOCALE, isLocale } from '../../i18n/locale.ts';
 import { authMessages } from '../../i18n/messages/auth/index.ts';
 import { msg } from '../../i18n/valibot.ts';
-import { INVITE_CODE_LENGTH, PASSWORD_MAX_LENGTH } from '../client-status.ts';
-import { passwordProblem } from '../password-rules.ts';
+import { INVITE_CODE_LENGTH } from '../client-status.ts';
 
 /**
  * Giriş şemaları — TEK kaynak.
@@ -48,36 +46,3 @@ export const joinSchema = v.object({
   ),
 });
 export type JoinInput = v.InferOutput<typeof joinSchema>;
-
-/**
- * Danışan şifresi (`password-rules.ts`: 8–128 karakter, yaygın ya da sıralı değil). Kırpılmaz: boşluk
- * da şifrenin parçası. Sunucu (`setClientPassword`) aynı kuralı yeniden uygular.
- */
-export const passwordSchema = v.pipe(
-  v.string(msg((l) => authMessages(l).password.required)),
-  v.rawCheck(({ dataset, config, addIssue }) => {
-    if (!dataset.typed) return;
-    const problem = passwordProblem(dataset.value, isLocale(config.lang) ? config.lang : DEFAULT_LOCALE);
-    if (problem) addIssue({ message: problem });
-  }),
-);
-
-/** Form ve uç: şifre belirleme (kare koddan sonra ya da `/me`'deki kart). Tekrarı aynı olmalı. */
-export const setPasswordSchema = v.pipe(
-  v.object({ password: passwordSchema, confirm: v.string() }),
-  v.forward(
-    v.partialCheck([['password'], ['confirm']], (input) => input.password === input.confirm, msg((l) => authMessages(l).password.mismatch)),
-    ['confirm'],
-  ),
-);
-export type SetPasswordInput = v.InferOutput<typeof setPasswordSchema>;
-
-/** Form: şifreyle giriş. Uzunluk burada denetlenmez: yanlış şifre de "yanlış" yanıtını alsın. */
-export const passwordLoginSchema = v.object({
-  password: v.pipe(
-    v.string(),
-    v.minLength(1, msg((l) => authMessages(l).password.required)),
-    v.maxLength(PASSWORD_MAX_LENGTH, msg((l) => authMessages(l).password.tooLongInput)),
-  ),
-});
-export type PasswordLoginInput = v.InferOutput<typeof passwordLoginSchema>;

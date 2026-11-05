@@ -17,19 +17,16 @@ import { ownDraftPrefix } from '@/lib/unsaved-changes';
 
 /**
  * Çıkış onayı (SPEC §5): avatar menüsündeki "Çıkış yap" açar; yanlış dokunuşla oturum kapanmasın
- * diye sorulur. Çıkış POST'tur (bağlantı önizlemesi tetiklemesin) ve yalnız danışan çerezini siler;
- * telefonda saklanan kimlik kalır, `/giris` şifreyle açılır. Şifresi olmayan danışana yeniden girmek
- * için yeni kare kod gerekeceği söylenir.
+ * diye sorulur. Şifre yok: tekrar girmek için antrenörden yeni kare kod gerekeceği söylenir. Çıkış
+ * POST'tur (bağlantı önizlemesi tetiklemesin) ve yalnız danışan çerezini siler; `/giris` "Çıkış yaptın" der.
  */
 export function LogoutDialog({
   open,
   onOpenChange,
-  hasPassword,
   clientId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  hasPassword: boolean;
   /** Kendi programların yerel taslakları çıkışta silinir (aynı telefonu başkası kullanabilir). */
   clientId?: string;
 }) {
@@ -39,7 +36,7 @@ export function LogoutDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t.signOutQuestion}</AlertDialogTitle>
-          <AlertDialogDescription>{hasPassword ? t.signOutWithPassword : t.signOutWithoutPassword}</AlertDialogDescription>
+          <AlertDialogDescription>{t.signOutBody}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel className="h-11">{t.cancel}</AlertDialogCancel>

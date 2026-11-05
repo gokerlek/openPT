@@ -35,7 +35,7 @@ import { templateSummary } from '@/lib/template-plan';
 import { programWeekTarget, upcomingAssigned, weekdaysText } from '@/lib/training-days';
 import { cn } from '@/lib/utils';
 import { healthStateDetails, healthStateLabels } from '../health-state';
-import { AccessBadge, accessDetail, accessOf, passwordOf } from '../invite-state';
+import { AccessBadge, accessDetail, accessOf } from '../invite-state';
 import { requirePt } from '@/lib/guards';
 import { loadMeasurements, readHealthIfAllowed } from '@/lib/health';
 import { loadHistory } from '@/lib/history-store';
@@ -486,7 +486,7 @@ export default async function ClientDetailPage({ params }: { params: Promise<{ i
               <CardTitle>{t.detail.access.title}</CardTitle>
               <CardDescription>{accessDetail(client, invite?.invite ?? null, config.timeZone, new Date(), locale)}</CardDescription>
               <div>
-                <AccessBadge state={access} password={passwordOf(client)} locale={locale} />
+                <AccessBadge state={access} locale={locale} />
               </div>
             </CardHeader>
             {client.status !== 'archived' ? (

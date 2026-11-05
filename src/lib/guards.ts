@@ -41,14 +41,17 @@ export async function requireClient(): Promise<ClientSession> {
 export { sessionClient };
 
 /**
- * Danışan sayfalarının kapısı: geçerli kayıt yoksa girişe, nedeniyle birlikte.
+ * Danışan sayfalarının kapısı: geçerli kayıt yoksa katılıma, nedeniyle ve kimlikle birlikte (`/join?c=<kimlik>&error=erisim`):
+ * şifre yok, tekrar girmek için yeni kare kod gerekir; ana ekran uygulamasında kamera bağlantısı Safari'de açıldığı için
+ * kod uygulamanın içinde elle yazılabilsin.
  *
  * React `cache` ile istek başına bir kez çalışır: aynı istekte sekme kabuğunun dock'u (Sağlık öğesi,
  * `(sekmeler)/layout.tsx`) ve sayfa çağırınca `client.json` bir kez okunur, ikisi aynı kaydı görür.
  * Önbellek yalnız o isteğin çiziminde yaşar, istekler arasında paylaşılmaz.
  */
 export const currentClient = cache(async (): Promise<Client> => {
-  const client = await sessionClient(await requireClient());
-  if (!client) redirect('/join?error=erisim');
+  const session = await requireClient();
+  const client = await sessionClient(session);
+  if (!client) redirect(`/join?c=${encodeURIComponent(session.clientId)}&error=erisim`);
   return client;
 });

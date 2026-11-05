@@ -40,11 +40,6 @@ export type ClientSession = {
    * kapattı); bu kontrol kaydı okuyan `sessionClient` içinde yapılır.
    */
   accessVersion: number;
-  /**
-   * Oturum kare kodla açıldıysa kodun kullanıldığı an (`/api/join`). Şifre belirleme izni buna
-   * bağlı (`canSetPassword`): şifreyle açılan oturumda yok, o oturum şifre değiştiremez.
-   */
-  joinedAt?: string;
 };
 
 /** İmza ve doğrulama yalnız sırrı ve saati ister (proxy'de ortamın geri kalanı yok). */
@@ -83,15 +78,13 @@ export function sessionSeconds(role: 'pt' | 'client'): number {
   return (role === 'pt' ? SESSION_DAYS : CLIENT_SESSION_DAYS) * 24 * 60 * 60;
 }
 
-/** İmzası doğrulanmış yükten danışan oturumu: yalnız oturumun alanları alınır, fazlası atılır. */
+/**
+ * İmzası doğrulanmış yükten danışan oturumu: yalnız oturumun alanları alınır, fazlası atılır (eski çerezlerdeki kare
+ * kod anı `joinedAt` da: şifreyle birlikte kalktı).
+ */
 export function clientSessionOf(payload: Record<string, unknown> | null): ClientSession | null {
   if (payload?.role !== 'client' || typeof payload.clientId !== 'string' || typeof payload.accessVersion !== 'number') return null;
-  return {
-    role: 'client',
-    clientId: payload.clientId,
-    accessVersion: payload.accessVersion,
-    ...(typeof payload.joinedAt === 'string' ? { joinedAt: payload.joinedAt } : {}),
-  };
+  return { role: 'client', clientId: payload.clientId, accessVersion: payload.accessVersion };
 }
 
 /**

@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { CaretLeft } from '@phosphor-icons/react/dist/ssr';
-import { hasPassword } from '@/lib/client-status';
 import type { Client } from '@/lib/schemas/client';
 import { ClientMenu } from './client-menu';
 
@@ -34,12 +33,7 @@ export function ClientHeader({
         )}
         <h1 className="font-heading text-2xl font-semibold tracking-tight break-words">{title}</h1>
       </div>
-      <ClientMenu
-        clientId={client.id}
-        name={client.name}
-        appName={appName}
-        hasPassword={hasPassword(client.access)}
-      />
+      <ClientMenu clientId={client.id} name={client.name} appName={appName} />
     </header>
   );
 }

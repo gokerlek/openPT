@@ -1,19 +1,9 @@
 /**
  * Giriş: danışanın kare kodla katılımı (`/join`), girişi (`/giris`: ana ekran uygulamasının aktarım anahtarı, yeni kare
- * kod), antrenör girişi (`/login`), şifre kuralları, giriş uçlarının mesajları (`client-auth-routes.ts`, `api/auth`) ve
- * giriş kodu e-postası.
+ * kod), antrenör girişi (`/login`), giriş uçlarının mesajları (`client-auth-routes.ts`, `api/auth`) ve giriş kodu
+ * e-postası.
  */
 const tr = {
-  /** Şifre kuralları (`password-rules.ts`) ve şifre alanlarının mesajları (`schemas/auth.ts`). */
-  password: {
-    tooShort: (min: number) => `Şifre en az ${min} karakter olmalı.`,
-    tooLong: (max: number) => `Şifre en fazla ${max} karakter olabilir.`,
-    common: 'Bu şifre çok yaygın, kolay tahmin edilir. Başka bir şifre seç.',
-    trivial: 'Şifre sıralı ya da tekrarlanan karakterlerden oluşamaz.',
-    required: 'Şifreni yaz.',
-    tooLongInput: 'Şifre çok uzun.',
-    mismatch: 'Şifreler aynı değil.',
-  },
   /** Form alanı doğrulama mesajları (`schemas/auth.ts`). */
   validation: {
     email: 'Geçerli bir e-posta adresi yaz.',
@@ -33,17 +23,11 @@ const tr = {
     join: {
       invalid: 'Kod yanlış. Antrenörünün verdiği kodu kontrol et.',
       locked: 'Çok fazla yanlış deneme oldu. Antrenöründen yeni bir kare kod iste.',
-      used: 'Bu kod daha önce kullanılmış. Şifren varsa şifreyle gir; yoksa antrenöründen yeni bir kare kod iste.',
+      used: 'Bu kod daha önce kullanılmış. Antrenöründen yeni bir kare kod iste.',
       expired: 'Kodun süresi dolmuş. Antrenöründen yeni bir kare kod iste.',
       none: 'Geçerli bir davet bulunamadı. Antrenöründen yeni bir kare kod iste.',
       archived: 'Bu hesap kapalı. Antrenörünle görüş.',
     },
-    loginDenied: 'Şifre yanlış ya da hesap kısa süreliğine kilitli.',
-    passwordRequired: 'Şifreni yaz.',
-    sessionClosed: 'Oturumun kapanmış. Yeniden giriş yap.',
-    sessionEnded: 'Oturumun kapanmış. Antrenöründen yeni bir kare kod iste.',
-    passwordNotAllowed: 'Bu oturumda şifre belirlenemez. Şifreni değiştirmek için antrenöründen yeni bir kare kod iste.',
-    passwordNotSaved: 'Şifre kaydedilemedi. Biraz sonra tekrar dene.',
   },
   /** `/giris` ekranı (`giris/new-code.tsx`, `giris/handoff-sign-in.tsx`). */
   loginScreen: {
@@ -62,16 +46,6 @@ const tr = {
     trainerPrompt: 'Antrenör müsün?',
     trainerLink: 'Buradan gir',
   },
-  /** Şifre kutusu ve şifre belirleme formu (`giris/password-input.tsx`, `set-password-form.tsx`). */
-  passwordField: {
-    showLabel: 'Şifreyi göster',
-    show: 'Göster',
-    hide: 'Gizle',
-    label: 'Şifre',
-    confirmLabel: 'Şifre (tekrar)',
-    hint: (min: number) =>
-      `En az ${min} karakter; 12345678 gibi yaygın ya da sıralı şifre olmaz. Unutursan antrenörün yeni kare kod verir.`,
-  },
   /** Kare kodla katılım (`/join`). */
   join: {
     title: 'Katıl',
@@ -81,21 +55,17 @@ const tr = {
     welcome: 'Antrenmanına hoş geldin.',
     stepLabel: (step: number, total: number) => `Adım ${step} / ${total}`,
     confirmTitle: 'Kodunu onayla',
-    confirmBody: 'Kare koddan geldiysen kod hazır. Sonra şifreni belirleyip uygulamayı ana ekrana ekleyeceksin.',
+    confirmBody: 'Kare koddan geldiysen kod hazır. Sonra uygulamayı ana ekrana ekleyeceksin.',
     scanTitle: 'Kare kodu okut',
     scanBody: 'Antrenörünün gösterdiği kare kodu telefonunun kamerasıyla okut ya da gönderdiği bağlantıyı aç.',
     codeLabel: 'Davet kodu',
     codeHint: (length: number) => `Antrenörünün verdiği ${length} haneli kod. Bir kez kullanılır.`,
     continue: 'Devam',
-    haveAccount: 'Zaten hesabın var mı?',
-    passwordLogin: 'Şifreyle gir',
-    passwordStep: {
-      title: 'Şifreni belirle',
-      body: 'Bir dahaki sefere bu telefonda ya da başka bir telefonda şifrenle girersin.',
-      submit: 'Şifreyi kaydet ve devam et',
-      installTitle: 'Uygulamayı ana ekrana ekle',
+    /** Son adım (`join/install-step.tsx`). */
+    installStep: {
+      title: 'Uygulamayı ana ekrana ekle',
+      body: 'Girdin. Programın ana ekrandaki simgeden, tarayıcı çubuğu olmadan tam ekran açılsın; uygulama da kendiliğinden girer.',
       installedBody: 'Uygulama yüklendi. Programın bundan sonra ana ekrandaki simgeden açılır.',
-      savedBody: 'Şifren kaydedildi. Programın ana ekrandaki simgeden, tarayıcı çubuğu olmadan tam ekran açılsın.',
     },
   },
   /** Antrenör girişi (`/login`). */

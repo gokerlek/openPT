@@ -11,7 +11,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empt
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { CardExtras } from '@/lib/client-card-extras';
-import type { AccessState, passwordState } from '@/lib/client-status';
+import type { AccessState } from '@/lib/client-status';
 import { getFormat } from '@/lib/format';
 import { matchesName } from '@/lib/name-search';
 import type { ClientStatus } from '@/lib/schemas/client';
@@ -31,7 +31,7 @@ export type ClientCardData = {
   /** Kaydın neden okunamadığı. */
   problem: string | null;
   /** Giriş ve sağlık onayı rozetleri (okunan kayıtta). */
-  work: { access: AccessState; password: ReturnType<typeof passwordState>; health: HealthWork | null } | null;
+  work: { access: AccessState; health: HealthWork | null } | null;
 };
 
 export type ClientSectionData = { status: ClientStatus; label: string; cards: ClientCardData[] };
@@ -130,7 +130,7 @@ function ClientCard({ card, extras }: { card: ClientCardData; extras: Promise<Re
         </CardHeader>
         {work ? (
           <CardFooter className="flex flex-wrap items-center gap-1.5">
-            <AccessBadge state={work.access} password={work.password} locale={locale} />
+            <AccessBadge state={work.access} locale={locale} />
             {work.health ? <Badge variant={HEALTH_VARIANT[work.health.tone]}>{work.health.label}</Badge> : null}
             <Suspense fallback={<Skeleton aria-hidden className="h-5 w-14 rounded-4xl" />}>
               <CardExtrasView extras={extras} id={card.id} />

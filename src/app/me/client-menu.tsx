@@ -32,7 +32,7 @@ function initials(name: string, locale: Locale): string {
 
 /**
  * Danışanın sağ üstteki avatar menüsü (PT'ninkiyle aynı yerde): yalnız hesapla ilgili iki öğe, Ayarlar
- * (sağlık takibi, şifre) ve Çıkış yap. Yalnız telefon: düğme ve öğeler 44 px. Çıkış onay penceresiyle. Gezinme alttaki
+ * (antrenman günleri, sağlık takibi, dil) ve Çıkış yap. Yalnız telefon: düğme ve öğeler 44 px. Çıkış onay penceresiyle. Gezinme alttaki
  * dock'ta (`client-dock.tsx`: Bugün · Program · İlerleme · Sağlık); Sağlık dock'a geçince menüden kalktı,
  * Ayarlar ve Çıkış yalnız burada.
  */
@@ -40,12 +40,10 @@ export function ClientMenu({
   clientId,
   name,
   appName,
-  hasPassword,
 }: {
   clientId: string;
   name: string;
   appName: string;
-  hasPassword: boolean;
 }) {
   const [leaving, setLeaving] = useState(false);
   const locale = useLocale();
@@ -83,7 +81,7 @@ export function ClientMenu({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <LogoutDialog open={leaving} onOpenChange={setLeaving} hasPassword={hasPassword} clientId={clientId} />
+      <LogoutDialog open={leaving} onOpenChange={setLeaving} clientId={clientId} />
     </>
   );
 }

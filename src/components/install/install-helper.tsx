@@ -21,7 +21,7 @@ import { useInstall } from './install-state';
  *
  * - `card`: Bugün ekranının üstü ve PT genel bakışı. Yüklüyse ya da "Şimdi değil" denmişse (14 gün, o cihazda,
  *   danışan ve PT ayrı) hiç çizilmez. Kart kalkınca odak yerine gelen öğeye geçer (`focusAfterRemoval`).
- * - `inline`: yalnız anlatım, kartsız ve "Şimdi değil"siz: katılımın son adımı (`join/password-step.tsx`) kendi
+ * - `inline`: yalnız anlatım, kartsız ve "Şimdi değil"siz: katılımın son adımı (`join/install-step.tsx`) kendi
  *   kartını ve "Devam"ını çizer.
  * - `status`: PT Ayarlar → Uygulama; her zaman görünür, yüklüyse "Yüklü" yazar.
  *

@@ -16,7 +16,6 @@ import { requirePt } from '@/lib/guards';
 import { clientOverviews } from '../client-overviews';
 import { ClientList, type ClientCardData, type ClientSectionData } from './client-list';
 import { clientsSummary, clientWork } from './client-work';
-import { passwordOf } from './invite-state';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: ptClientsMessages(await getLocale()).list.title };
@@ -24,8 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Danışanlar: durumuna göre gruplu (arşivdekiler en altta), ada göre aranır (`ClientList`). Her satır detaya
- * tek dokunuşla açılır ve PT'nin işini gösterir: giriş durumu (davet yok / bekliyor / süresi doldu; katıldıysa
- * şifre belirledi mi), sağlık onayı bekliyorsa o (`clientWork`), dikkat maddelerinin sayısı ve son antrenman
+ * tek dokunuşla açılır ve PT'nin işini gösterir: giriş durumu (katıldı / davet yok / bekliyor / süresi doldu),
+ * sağlık onayı bekliyorsa o (`clientWork`), dikkat maddelerinin sayısı ve son antrenman
  * günü. Başlıkta bekleyenlerin sayısı.
  *
  * Dikkat ve son antrenman Genel bakış'la aynı danışan özetlerinden (`client-overviews.ts`; önbellekli,
@@ -72,10 +71,7 @@ export default async function ClientsPage() {
       ok: entry.ok,
       note: entry.ok ? (entry.client.note ?? null) : null,
       problem: entry.ok ? null : entry.problem,
-      work:
-        entry.ok && work
-          ? { access: work.access, password: passwordOf(entry.client), health: work.healthWork }
-          : null,
+      work: entry.ok && work ? { access: work.access, health: work.healthWork } : null,
     }),
   );
   const statusLabels = clientStatusLabels(locale);

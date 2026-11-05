@@ -2,15 +2,6 @@ import type { Shape } from '../../define.ts';
 import type tr from './tr.ts';
 
 const en: Shape<typeof tr> = {
-  password: {
-    tooShort: (min: number) => `Password must be at least ${min} characters.`,
-    tooLong: (max: number) => `Password can be at most ${max} characters.`,
-    common: 'This password is too common and easy to guess. Pick a different one.',
-    trivial: "Password can't be a run of sequential or repeated characters.",
-    required: 'Enter your password.',
-    tooLongInput: 'Password is too long.',
-    mismatch: "Passwords don't match.",
-  },
   validation: {
     email: 'Enter a valid email address.',
     emailTooLong: 'Email address is too long.',
@@ -26,17 +17,11 @@ const en: Shape<typeof tr> = {
     join: {
       invalid: "That code is wrong. Check the code your trainer gave you.",
       locked: 'Too many wrong attempts. Ask your trainer for a new QR code.',
-      used: 'This code has already been used. If you have a password, sign in with it; otherwise ask your trainer for a new QR code.',
+      used: 'This code has already been used. Ask your trainer for a new QR code.',
       expired: 'This code has expired. Ask your trainer for a new QR code.',
       none: "No valid invite found. Ask your trainer for a new QR code.",
       archived: 'This account is closed. Talk to your trainer.',
     },
-    loginDenied: 'Wrong password, or the account is locked for a short while.',
-    passwordRequired: 'Enter your password.',
-    sessionClosed: 'Your session has expired. Sign in again.',
-    sessionEnded: 'Your session has expired. Ask your trainer for a new QR code.',
-    passwordNotAllowed: "You can't set a password in this session. To change your password, ask your trainer for a new QR code.",
-    passwordNotSaved: "Couldn't save the password. Try again in a moment.",
   },
   loginScreen: {
     newCodeTitle: 'Ask your trainer for a new QR code',
@@ -53,15 +38,6 @@ const en: Shape<typeof tr> = {
     trainerPrompt: 'Are you a trainer?',
     trainerLink: 'Sign in here',
   },
-  passwordField: {
-    showLabel: 'Show password',
-    show: 'Show',
-    hide: 'Hide',
-    label: 'Password',
-    confirmLabel: 'Password (again)',
-    hint: (min: number) =>
-      `At least ${min} characters; common or sequential passwords like 12345678 aren't allowed. If you forget it, your trainer will give you a new QR code.`,
-  },
   join: {
     title: 'Join',
     sessionClosed: 'Your session has ended. Ask your trainer for a new QR code.',
@@ -70,21 +46,16 @@ const en: Shape<typeof tr> = {
     welcome: 'Welcome to your workouts.',
     stepLabel: (step: number, total: number) => `Step ${step} of ${total}`,
     confirmTitle: 'Confirm your code',
-    confirmBody: "If you came from the QR code, the code is filled in. Next you'll set a password and add the app to your home screen.",
+    confirmBody: "If you came from the QR code, the code is filled in. Next you'll add the app to your home screen.",
     scanTitle: 'Scan the QR code',
     scanBody: 'Scan the QR code your trainer shows you with your phone camera, or open the link they sent.',
     codeLabel: 'Invite code',
     codeHint: (length: number) => `The ${length}-digit code from your trainer. It can be used once.`,
     continue: 'Continue',
-    haveAccount: 'Already have an account?',
-    passwordLogin: 'Sign in with password',
-    passwordStep: {
-      title: 'Set your password',
-      body: "Next time you'll sign in with your password, on this phone or another one.",
-      submit: 'Save password and continue',
-      installTitle: 'Add the app to your home screen',
-      installedBody: "The app is installed. From now on your program opens from the icon on your home screen.",
-      savedBody: 'Your password is saved. Open your program full screen from the home screen icon, without the browser bar.',
+    installStep: {
+      title: 'Add the app to your home screen',
+      body: "You're in. Open your program full screen from the home screen icon, without the browser bar; the app signs you in by itself.",
+      installedBody: 'The app is installed. From now on your program opens from the icon on your home screen.',
     },
   },
   trainer: {

@@ -1,21 +1,19 @@
 import { CoachPreferenceForm } from '@/components/coach/coach-preference-form';
 import type { Metadata } from 'next';
-import { FirstAidKit, Key } from '@phosphor-icons/react/dist/ssr';
+import { FirstAidKit } from '@phosphor-icons/react/dist/ssr';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { LocaleSwitch } from '@/i18n/locale-switch';
 import { clientHomeMessages } from '@/i18n/messages/client-home';
 import { getLocale, getMessages } from '@/i18n/server';
-import { canRecordHealth, canSetPassword, hasHealthSection, hasPassword, healthConsentState, outdatedHealthFields } from '@/lib/client-status';
+import { canRecordHealth, hasHealthSection, healthConsentState, outdatedHealthFields } from '@/lib/client-status';
 import { readAppConfig } from '@/lib/config';
 import { currentClient } from '@/lib/guards';
 import { activeItem } from '@/lib/own-program-index';
 import { readOwnOverview, readOwnProgramOf } from '@/lib/own-programs-store';
 import { currentPhaseOf } from '@/lib/program-plan';
-import { readClientSession } from '@/lib/session';
 import type { PlanProgram } from '@/lib/workout-plan';
 import { ClientHeader } from '../../client-header';
 import { ConsentCard } from '../../consent-card';
-import { PasswordCard } from '../../password-card';
 import { TrainingDaysCard } from '../../training-days-card';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,15 +23,14 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * Danışanın ayarları (avatar menüsünden; dock'ta yok, dock'ta etkin sekme de yok): antrenman günleri
  * (program varsa; şu anki evrenin atamaları salt okunur, Faz 3: günleri PT belirler, kendi programda "Düzenle"),
- * sağlık takibi onayı (ver / geri çek) ve şifre. Ana sayfada yalnız karar bekleyenler durur (onay sorusu, şifresi
- * olmayana şifre kartı); verilmiş kararlar burada.
+ * sağlık takibi onayı (ver / geri çek) ve dil. Ana sayfada yalnız karar bekleyenler durur (onay sorusu); verilmiş
+ * kararlar burada.
  * Sayfa yetkiyi kendisi denetler (SPEC §5): kapatılmış erişim, arşiv ya da eski kuşak giremez.
  */
 export default async function ClientSettingsPage() {
-  const [client, config, session, locale] = await Promise.all([currentClient(), readAppConfig(), readClientSession(), getLocale()]);
+  const [client, config, locale] = await Promise.all([currentClient(), readAppConfig(), getLocale()]);
   const t = clientHomeMessages(locale);
   const health = healthConsentState(client);
-  const passwordSet = hasPassword(client.access);
   // Bugün'ün programının (kalıcı seçim; kendi programsa onun) günleri. Okunamıyorsa ya da yoksa satır çıkmaz (Bugün
   // sorunu anlatır).
   const overview = await readOwnOverview(client.id).catch(() => null);
@@ -72,20 +69,6 @@ export default async function ClientSettingsPage() {
           continuing={client.modules.health.fields.filter((field) => canRecordHealth(client, field))}
           healthPage={hasHealthSection(client)}
         />
-      )}
-
-      {canSetPassword(client.access, session ?? {}, new Date()) ? (
-        <PasswordCard reset={Boolean(client.access.passwordSetAt)} />
-      ) : (
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Key weight="fill" className="size-5 text-muted-foreground" />
-              {t.settings.password}
-            </CardTitle>
-            <CardDescription>{passwordSet ? t.settings.passwordSet : t.settings.passwordNone}</CardDescription>
-          </CardHeader>
-        </Card>
       )}
 
       <LocaleSwitch variant="card" />
