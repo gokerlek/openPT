@@ -263,7 +263,7 @@ const tr = {
       'Uygulama ana ekrandaki simgeden açılır ve kendiliğinden girer. Oturum sen erişimini kapatana kadar sürer (400 gün hiç açılmazsa biter); kod bir kez kullanılır.',
       'Yeni telefon, uygulamayı silme ya da çıkış: danışan sana söyler, sen yeni kare kod üretirsin.',
     ],
-    lastStep: { before: 'Telefonunu kaybederse danışan düzenlenip ', badge: 'Erişimi kapat', after: ' denir (her yerden çıkar), sonra yeni kare kod üretilir.' },
+    lastStep: { before: 'Telefonunu kaybederse danışanın düzenleme sayfasında ', badge: 'Erişimi kapat', after: ' seçilir (her yerden çıkar), sonra yeni kare kod üretilir.' },
     panel: {
       generate: 'Kare kod üret',
       generateAgain: 'Yeni kare kod üret',
