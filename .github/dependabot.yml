@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Yeni sürüm bir hafta beklenir: bozuk ya da ele geçirilmiş paket bu sürede ortaya çıkar. Güvenlik güncellemesi beklemez.
+    cooldown:
+      default-days: 7
+    groups:
+      kucuk:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']

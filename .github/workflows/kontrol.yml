@@ -1,0 +1,54 @@
+name: Kontrol
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Pazartesi sabahı: kod değişmese de yeni bulunan paket açıkları görünsün.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: kontrol-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  sunucu:
+    name: Sunucu
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Paket açıkları (yüksek ve kritik)
+        run: npm audit --audit-level=high
+
+  apple:
+    name: Apple
+    # Yalnız openPT'nin kendi deposunda: kendi kopyasını kuran antrenörün Mac dakikası harcanmasın.
+    if: github.repository == 'gokerlek/openPT'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apple/OpenPTKit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test
+      - name: iPhone ve saat için derle
+        run: |
+          for platform in iOS watchOS; do
+            xcodebuild build -quiet -scheme OpenPTKit -destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO
+          done
