@@ -19,7 +19,6 @@ private struct WalkCase: Decodable {
         var value: Int?
         var setId: String?
         var effort: Effort?
-        var tapId: String?
         var after: AfterLog?
         var progress: WorkoutCursor.Progress
         var allDone: Bool
@@ -56,7 +55,6 @@ private struct WalkCase: Decodable {
             case "skip": workout.skip(step.key, stamp: step.stamp)
             case "restore": workout.restore(step.key, stamp: step.stamp)
             case "round": workout.addRound(step.key)
-            case "water": workout.addWater(1, stamp: step.stamp, id: step.tapId)
             default: Issue.record("bilinmeyen adım \(step.op)")
             }
             #expect(workout.doc == step.doc, place)

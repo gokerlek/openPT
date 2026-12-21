@@ -142,3 +142,19 @@ extension SessionDoc {
             ?? entries.first { $0.added == true && $0.id == rowId }
     }
 }
+
+/// `GET /api/me/workout`: günün planı ve yarım kalan antrenman.
+public struct WorkoutToday: Codable, Equatable, Sendable {
+    public struct Water: Codable, Equatable, Sendable {
+        /// Antrenman dışında içilen (`WaterLog`'un başlangıcı).
+        public var sips: Int
+        /// Web'deki antrenman ekranından yazılan bardak.
+        public var sessions: Int
+    }
+    public var today: String
+    public var timeZone: String
+    public var day: WorkoutDay?
+    public var water: Water
+    public var active: SessionDoc?
+    public var extras: [String: ExtraRow]
+}

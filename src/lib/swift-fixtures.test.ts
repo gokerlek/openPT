@@ -11,7 +11,7 @@ import type { TemplateBlock } from './template-plan.ts';
 import { dropAt, localWorkoutDay, nextUnitAfter, previousUnitBefore, restoreAt } from './workout-flow.ts';
 import type { ExtraRows, WorkoutDay, WorkoutRow } from './workout-plan.ts';
 import { acknowledgeRest, adjustRest, startRest, tickRest, type RestTimer } from './workout-rest.ts';
-import { addWaterTap, afterLog, cursorOf, deleteSet, editSet, logSet, newSessionDoc, nextSet, setSetEffort, type SetDraft } from './workout-session.ts';
+import { afterLog, cursorOf, deleteSet, editSet, logSet, newSessionDoc, nextSet, setSetEffort, type SetDraft } from './workout-session.ts';
 
 /**
  * Swift çekirdeğinin (`apple/OpenPTKit`) örnekleri: aynı girdiyle iki dil aynı sonucu vermeli. Değerleri buradaki gerçek
@@ -161,13 +161,9 @@ function walk(name: string, seed: number) {
     } else if (roll < 0.93) {
       doc = restoreAt(day, doc, key, stamp, bytes(random));
       op = { op: 'restore', key };
-    } else if (roll < 0.97) {
+    } else {
       extraRounds[key] = (extraRounds[key] ?? 0) + 1;
       op = { op: 'round', key };
-    } else {
-      const tap = addWaterTap(doc, 1, stamp, bytes(random));
-      doc = tap.doc;
-      op = { op: 'water', tapId: tap.tapId };
     }
     const now = localWorkoutDay({ plan, extras, extraRounds, droppedSets }, doc);
     const cursor = cursorOf(now, doc);

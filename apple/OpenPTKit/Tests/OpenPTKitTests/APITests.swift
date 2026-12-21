@@ -65,3 +65,20 @@ private final class Server: @unchecked Sendable {
     let server = Server { _ in Reply(status: 302, headers: ["Location": "https://evil.example"]) }
     await #expect(throws: APIError.rejected(status: 302, message: nil)) { try await server.client().account() }
 }
+
+@Test func gunPlaniVeSuOkunur() async throws {
+    let server = Server { request in
+        request.url?.path == "/api/me/water"
+            ? Reply(body: #"{"file":1,"sips":12}"#)
+            : Reply(body: #"{"today":"2026-12-22","timeZone":"Europe/Istanbul","day":null,"water":{"file":1,"sips":11,"sessions":2},"active":null,"extras":{}}"#)
+    }
+    let client = try server.client()
+    let today = try await client.workout(dayId: "d_000001")
+    #expect(today.water == .init(sips: 11, sessions: 2))
+    #expect(today.day == nil)
+    #expect(server.requests[0].url?.query() == "day=d_000001")
+    var water = WaterLog(sips: today.water.sips, dayStart: .distantPast)
+    water.sip(1, at: .now)
+    let batch = water.batch()
+    #expect(try await client.save(water: batch) == 12)
+}

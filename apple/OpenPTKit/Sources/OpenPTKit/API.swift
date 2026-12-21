@@ -66,14 +66,27 @@ public struct APIClient: Sendable {
     }
     public func account() async throws -> Account { try await send("GET", "/api/app/oturum") }
 
+    /// Günün antrenmanı; `dayId` verilmezse bugüne atanmış olan.
+    public func workout(dayId: String? = nil) async throws -> WorkoutToday {
+        try await send("GET", "/api/me/workout", query: dayId.map { [URLQueryItem(name: "day", value: $0)] } ?? [])
+    }
+
+    /// Bugünün yeni toplamını yudum olarak döner.
+    public func save(water: [SipTap]) async throws -> Int {
+        struct Total: Decodable { var sips: Int }
+        let total: Total = try await send("POST", "/api/me/water", body: ["taps": water])
+        return total.sips
+    }
+
     public func session(_ id: String) async throws -> SavedSession { try await send("GET", "/api/me/sessions/\(id)") }
     public func save(_ doc: SessionDoc) async throws -> SavedSession { try await send("PUT", "/api/me/sessions/\(doc.id)", body: doc) }
     public func finish(_ doc: SessionDoc) async throws -> SavedSession { try await send("POST", "/api/me/sessions/\(doc.id)/finish", body: ["doc": doc]) }
 
     private struct Failure: Decodable { var error: String?; var code: String?; var reason: String?; var doc: SessionDoc? }
 
-    private func send<T: Decodable>(_ method: String, _ path: String, body: (any Encodable & Sendable)? = nil) async throws -> T {
-        var request = URLRequest(url: origin.appending(path: path), timeoutInterval: 30)
+    private func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable & Sendable)? = nil) async throws -> T {
+        let url = origin.appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query), timeoutInterval: 30)
         request.httpMethod = method
         request.setValue(language, forHTTPHeaderField: "Accept-Language")
         if method != "GET" {

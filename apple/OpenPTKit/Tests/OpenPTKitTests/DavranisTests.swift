@@ -183,23 +183,90 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
 // MARK: Su
 
 @Test func suYudumlariSifirinAltinaInmez() {
-    var water = WaterLog()
-    #expect(water.sip(-1, at: stamp(0).date) == nil)
-    water.sip(1, at: stamp(1).date)
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
+    water.sip(-1, at: stamp(1).date)
+    #expect(water.pending.isEmpty)
     water.sip(1, at: stamp(2).date)
-    water.sip(-1, at: stamp(3).date)
-    #expect(water.count == 1)
-    #expect(water.pending.count == 3)
+    water.sip(1, at: stamp(3).date)
+    water.sip(-1, at: stamp(4).date)
+    #expect(water.sips == 1)
 }
 
-@Test func suGonderilenleriDuserArtaniTutar() {
-    var water = WaterLog()
+@Test func artArdaYudumlarTekKayittaToplanir() {
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
+    for second in 1...4 { water.sip(1, at: stamp(Double(second)).date) }
+    #expect(water.pending.map(\.d) == [4])
+    water.sip(1, at: stamp(100).date)
+    #expect(water.pending.map(\.d) == [4, 1])
+    water.sip(-1, at: stamp(101).date)
+    #expect(water.pending.map(\.d) == [4], "geri alınan yudumdan boş kayıt kalmaz")
+}
+
+@Test func gidenSuKaydiDegismez() {
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
     water.sip(1, at: stamp(1).date)
-    let sent = water.pending
+    let sent = water.batch()
     water.sip(1, at: stamp(2).date)
-    water.confirm(sent, serverCount: 1)
+    #expect(water.pending.map(\.d) == [1, 1])
+    water.confirm(sent, sips: 21)
     #expect(water.pending.count == 1)
-    #expect(water.count == 2)
+    #expect(water.sips == 22)
+    #expect(water.glasses == 2)
+    #expect(water.sipsInGlass == 2)
+}
+
+@Test func gonderilmemisDununSuyuBugunSayilmazAmaKaybolmaz() {
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
+    water.sip(1, at: stamp(1).date)
+    water.startDay(stamp(86_400).date, sips: 0)
+    #expect(water.sips == 0)
+    #expect(water.pending.count == 1)
+}
+
+@Test func yudumSunucununBekledigiBicimdeGider() throws {
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
+    water.sip(1, at: stamp(1).date)
+    let json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(water.batch())) as? [[String: Any]])
+    #expect(json[0]["u"] as? String == "sip")
+    #expect((json[0]["id"] as? String)?.wholeMatch(of: /wt_[a-z0-9]{8}/) != nil)
+}
+
+// MARK: İki cihazda aynı set
+
+@Test func ikiCihazdaYazilanAyniSetSorulur() throws {
+    var phone = try antrenman()
+    var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
+    phone.log(stamp: stamp(1))
+    watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
+    #expect(phone.repeatedSet == nil)
+    phone.merge(watch.doc)
+    let second = try #require(phone.repeatedSet)
+    #expect(second.by == "w_bbbbbb")
+
+    var same = phone
+    same.delete(setId: second.id, stamp: stamp(6))
+    #expect(same.repeatedSet == nil)
+    #expect(same.cursor.progress.doneSets == 1)
+
+    var different = phone
+    different.keep(setId: second.id, stamp: stamp(6))
+    #expect(different.repeatedSet == nil)
+    #expect(different.cursor.progress.doneSets == 2)
+    #expect(different.sets("r_000001").allSatisfy { $0.logged != nil })
+}
+
+@Test func planiAsanTekrarFazladanSetOlur() throws {
+    var phone = try antrenman()
+    phone.log(stamp: stamp(1))
+    phone.log(stamp: stamp(2))
+    var watch = Workout(day: phone.plan, today: "2026-12-22", now: stamp(0).date, writer: "w_bbbbbb")
+    watch = Workout(day: watch.plan, doc: { var doc = watch.doc; doc.id = phone.doc.id; return doc }(), writer: "w_bbbbbb")
+    watch.log(stamp: Stamp(at: stamp(3).date, by: "w_bbbbbb"))
+    phone.merge(watch.doc)
+    let second = try #require(phone.repeatedSet)
+    phone.keep(setId: second.id, stamp: stamp(4))
+    #expect(phone.repeatedSet == nil)
+    #expect(phone.sets("r_000001").filter(\.extra).count == 1)
 }
 
 // MARK: Gönderim kuyruğu

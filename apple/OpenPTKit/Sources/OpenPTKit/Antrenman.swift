@@ -422,9 +422,31 @@ public struct Workout: Codable, Equatable, Sendable {
         doc = doc.normalized()
     }
 
-    public mutating func addWater(_ d: Int, stamp: Stamp, id: String? = nil) {
-        doc.waterTaps.append(WaterTap(id: id ?? ID.make("wt", 8, taken: taken), d: d < 0 ? -1 : 1, at: stamp.at))
-        doc = doc.normalized()
+    // MARK: İki cihazda yazılan aynı set
+
+    /// Saat ve telefon bağlantısızken aynı seti ayrı ayrı yazdıysa sonradan yazılanı: "Aynı set mi?" diye sorulur.
+    /// Aynıysa `delete`, ayrı setse `keep`. Kendiliğinden silinmez: gerçekten yapılmış bir set kaybolmasın.
+    public var repeatedSet: SessionSet? {
+        for entry in doc.entries {
+            var first: [Int: SessionSet] = [:]
+            for set in entry.working {
+                guard let index = set.setIndex else { continue }
+                if let earlier = first[index] { if earlier.by != set.by { return set } } else { first[index] = set }
+            }
+        }
+        return nil
+    }
+
+    /// Ayrı bir setmiş: plandaki ilk boş yere geçer, yer yoksa fazladan set olur.
+    public mutating func keep(setId: String, stamp: Stamp) {
+        guard let entry = doc.entries.first(where: { $0.sets.contains { $0.id == setId } }) else { return }
+        let used = Set(entry.sets.filter { $0.type == .working }.compactMap(\.setIndex))
+        let planned = day.rows[entry.swappedFrom ?? entry.rowId ?? entry.id]?.plan.sets.map(\.setIndex) ?? []
+        let free = planned.first { !used.contains($0) }
+        change(setId, stamp) { set in
+            set.setIndex = free ?? max(used.max() ?? 0, planned.max() ?? 0) + 1
+            if free == nil { set.extra = true }
+        }
     }
 
     // MARK: Eşitleme

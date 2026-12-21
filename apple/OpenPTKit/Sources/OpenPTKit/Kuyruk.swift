@@ -1,26 +1,64 @@
 import Foundation
 
-/// Günün suyu, yudum yudum. Gönderilmemiş yudumlar telefonda bekler; aynı yudumu iki kez göndermek zararsızdır.
-public struct WaterLog: Codable, Equatable, Sendable {
-    private var confirmed: Int
-    public private(set) var pending: [WaterTap] = []
-    public var count: Int { max(0, confirmed + pending.reduce(0) { $0 + $1.d }) }
+/// Sunucuya giden su kaydı: art arda içilen yudumlar tek kayıttır.
+public struct SipTap: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var d: Int
+    public var at: String
+    public var u = "sip"
+}
 
-    public init(serverCount: Int = 0) { confirmed = serverCount }
+/// Bugünün suyu, yudum yudum. Gönderilmemiş yudumlar telefonda bekler; aynı kaydı iki kez göndermek zararsızdır.
+public struct WaterLog: Codable, Equatable, Sendable {
+    /// Sunucudaki `SIPS_PER_GLASS`.
+    public static let sipsPerGlass = 10
+    /// Bu kadar saniye içindeki yudumlar tek kayıtta toplanır.
+    private static let joinWithin = 30_000.0
+    /// Sunucunun sınırları: kayıtta 50 yudum, istekte 50 kayıt.
+    private static let limit = 50
+
+    private var confirmed: Int
+    private var dayStart: Date
+    /// Gönderilmiş ama yanıtı gelmemiş kayıtlar değişmez.
+    private var sent: Set<String> = []
+    public private(set) var pending: [SipTap] = []
+
+    public var sips: Int { max(0, confirmed + pending.reduce(0) { $0 + (ISO.ms($1.at) >= dayStart.timeIntervalSince1970 * 1000 ? $1.d : 0) }) }
+    public var glasses: Int { sips / Self.sipsPerGlass }
+    /// Dolmakta olan bardaktaki yudum.
+    public var sipsInGlass: Int { sips % Self.sipsPerGlass }
+
+    public init(sips: Int, dayStart: Date) { (confirmed, self.dayStart) = (sips, dayStart) }
+
+    public mutating func startDay(_ start: Date, sips: Int) { (confirmed, dayStart) = (sips, start) }
 
     /// Artı ya da eksi bir yudum; sıfırın altına inmez.
-    @discardableResult
-    public mutating func sip(_ d: Int, at date: Date) -> WaterTap? {
-        if d < 0 && count == 0 { return nil }
-        let tap = WaterTap(id: ID.make("wt", 8, taken: Set(pending.map(\.id))), d: d < 0 ? -1 : 1, at: ISO.text(date))
-        pending.append(tap)
-        return tap
+    public mutating func sip(_ d: Int, at date: Date) {
+        let step = d < 0 ? -1 : 1
+        if step < 0 && sips == 0 { return }
+        let at = ISO.text(date)
+        if let last = pending.last, !sent.contains(last.id), ISO.ms(at) - ISO.ms(last.at) < Self.joinWithin,
+           ISO.ms(last.at) >= dayStart.timeIntervalSince1970 * 1000, abs(last.d + step) <= Self.limit {
+            pending[pending.count - 1].d += step
+            if last.d + step == 0 { pending.removeLast() }
+        } else {
+            pending.append(SipTap(id: ID.make("wt", 8, taken: Set(pending.map(\.id))), d: step, at: at))
+        }
     }
 
-    public mutating func confirm(_ sent: [WaterTap], serverCount: Int) {
-        let ids = Set(sent.map(\.id))
+    /// Gönderilecek kayıtlar; yanıt gelene dek değişmezler.
+    public mutating func batch() -> [SipTap] {
+        let out = Array(pending.prefix(Self.limit))
+        sent.formUnion(out.map(\.id))
+        return out
+    }
+
+    /// `sips`: sunucunun bugün için söylediği toplam.
+    public mutating func confirm(_ batch: [SipTap], sips: Int) {
+        let ids = Set(batch.map(\.id))
         pending.removeAll { ids.contains($0.id) }
-        confirmed = serverCount
+        sent.subtract(ids)
+        confirmed = sips
     }
 }
 
