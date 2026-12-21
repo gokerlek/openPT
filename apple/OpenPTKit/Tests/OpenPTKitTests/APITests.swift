@@ -22,6 +22,7 @@ private final class Server: @unchecked Sendable {
 @Test func adresTemizlenirVeYalnizGuvenliAdresKabulEdilir() throws {
     #expect(try APIClient.origin("pt.example.com/giris?c=1") == URL(string: "https://pt.example.com"))
     #expect(try APIClient.origin(" https://PT.example.com:8443/ ") == URL(string: "https://pt.example.com:8443"))
+    #expect(try APIClient.origin("https://pt.example.com:443") == URL(string: "https://pt.example.com"))
     #expect(try APIClient.origin("http://localhost:3000") == URL(string: "http://localhost:3000"))
     for bad in ["", "http://pt.example.com", "ftp://pt.example.com", "https://a:b@pt.example.com", "http://localhost.evil.com"] {
         #expect(throws: APIError.badAddress) { try APIClient.origin(bad) }
@@ -50,6 +51,7 @@ private final class Server: @unchecked Sendable {
         do { _ = try await server.client().session("s_00000001"); return nil } catch let error as APIError { return error }
     }
     #expect(try await failure(Reply(status: 401)) == .signedOut)
+    #expect(try await failure(Reply(status: 401, body: #"{"error":"Olmaz","code":"token_invalid"}"#)) == .rejected(status: 401, message: "Olmaz"))
     #expect(try await failure(Reply(status: 410)) == .deleted)
     #expect(try await failure(Reply(status: 429, headers: ["Retry-After": "30"])) == .retry(after: 30))
     #expect(try await failure(Reply(status: 502, body: "<html>")) == .retry(after: nil))
@@ -81,4 +83,31 @@ private final class Server: @unchecked Sendable {
     water.sip(1, at: .now)
     let batch = water.batch()
     #expect(try await client.save(water: batch) == 12)
+}
+
+private func antrenman(_ sets: String, status: String = "active") -> String {
+    #"{"version":1,"id":"s_00000001","status":"\#(status)","date":"2026-12-22","startedAt":"2026-12-22T08:00:00.000Z","writer":"w_aaaaaa","entries":[{"id":"e_000001","exerciseId":"squat","title":"Squat","status":"partial","updatedAt":"2026-12-22T08:00:00.000Z","sets":[\#(sets)]}],"deletedSetIds":[],"deletedEntryIds":[],"waterTaps":[],"notices":[]}"#
+}
+
+@Test func baskaCihazdaBitmisseEksikSetSessizceKaybolmaz() async throws {
+    let one = #"{"id":"st_00000001","type":"working","setIndex":0,"kg":60,"reps":8,"at":"2026-12-22T08:01:00.000Z"}"#
+    let two = one + "," + one.replacingOccurrences(of: "st_00000001", with: "st_00000002")
+    let server = Server { request in Reply(body: request.httpMethod == "PATCH" ? #"{"doc":\#(antrenman(two, status: "finished"))}"# : #"{"doc":\#(antrenman(one, status: "finished")),"already":true}"#) }
+    let client = try server.client()
+    let same = try JSONDecoder().decode(SessionDoc.self, from: Data(antrenman(one).utf8))
+    #expect(try await client.finish(same).doc.status == .finished, "yanıtı kaybolan bitiş yinelenince sorun değil")
+
+    let more = try JSONDecoder().decode(SessionDoc.self, from: Data(antrenman(two).utf8))
+    do {
+        _ = try await client.finish(more)
+        Issue.record("eksik set bildirilmedi")
+    } catch let APIError.finishedElsewhere(doc) {
+        #expect(more.setsMissing(from: doc) == 1)
+    }
+    #expect(more.setsMissing(from: try await client.addSets(of: more).doc) == 0)
+    let request = try #require(server.requests.last)
+    #expect(request.httpMethod == "PATCH")
+    let body = try #require(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
+    #expect(body["writer"] as? String == "w_aaaaaa")
+    #expect((body["addSets"] as? [Any])?.count == 1)
 }

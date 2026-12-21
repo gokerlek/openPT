@@ -85,6 +85,12 @@ extension SessionDoc {
             }
     }
 
+    /// Buradaki kaç set öteki kopyada yok (orada silinenler sayılmaz).
+    public func setsMissing(from other: SessionDoc) -> Int {
+        let known = Set(other.entries.flatMap(\.sets).map(\.id) + other.deletedSetIds)
+        return entries.filter { !other.deletedEntryIds.contains($0.id) }.flatMap(\.sets).count { !known.contains($0.id) }
+    }
+
     func normalized() -> SessionDoc { .merged([self]) }
 }
 

@@ -325,3 +325,12 @@ test('sağlayıcının güvence vermediği e-posta: ilk bağı kuramaz, önceden
   assert.equal((await w.signIn()).ok, true);
   assert.equal((await w.signIn(w.identity({ email: null }))).ok, true);
 });
+
+test('kullanılmış belirteç hesabı bağlamaz: önbellek eski olsa da taze listeye bakılır', async () => {
+  const w = world();
+  const { id } = await w.registered();
+  await w.store.readHandoffCached(id);
+  w.gh.put(clientRepo(id), 'handoff.json', { notBefore: new Date(w.clock.now().getTime() + 60_000).toISOString(), used: [] });
+  assert.deepEqual(await w.signIn(), { ok: false, reason: 'used' });
+  assert.equal((await w.record(id)).signIn?.google, undefined);
+});

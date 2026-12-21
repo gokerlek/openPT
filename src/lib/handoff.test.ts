@@ -72,6 +72,11 @@ describe('kullanılmış aktarım anahtarları (handoff.json): tek kullanım, s�
     assert.equal(out.notBefore, later(1));
     assert.deepEqual(spendHandoff(out, handoff(1, 1, later(7), now.toISOString()), 1, new Date(later(2))), { ok: false, reason: 'signedOut' });
     assert.equal(handoffRejection(out, handoff(1, 1, later(7), now.toISOString())), 'signedOut');
+    // Google'ın saati biraz geride olabilir ve saniyeye yuvarlar: çıkıştan hemen sonraki giriş reddedilmez, eskisi reddedilir.
+    const issued = (seconds: number) => ({ ...handoff(3, 1, later(8), new Date(Date.parse(later(1)) - seconds * 1000).toISOString()), idToken: true as const });
+    assert.equal(handoffRejection(out, issued(3)), null);
+    assert.ok(spendHandoff(out, issued(3), 1, new Date(later(2))).ok);
+    assert.equal(handoffRejection(out, issued(30)), 'signedOut');
     const after = spendHandoff(out, handoff(2, 1, later(8), later(1.5)), 1, new Date(later(2)));
     assert.ok(after.ok);
     assert.equal(after.log.notBefore, later(1), 'çıkış anı budanmaz');

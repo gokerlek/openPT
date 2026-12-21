@@ -297,8 +297,13 @@ public struct Workout: Codable, Equatable, Sendable {
     /// Ağırlık hedefin çok üstündeyse kayıttan önce bir kez sorulur.
     public var asksOverload: Bool {
         guard let next, let kg = next.kg, let row = day.rows[next.rowId] else { return false }
-        return isOverload(target: max(next.plannedKg, row.last(next.setIndex)?.kg ?? 0), entered: kg)
+        return isOver(next, kg, row)
             && doc.entry(forRow: next.rowId)?.sets.contains { $0.type == .working && $0.overload == true } != true
+    }
+
+    /// Ölçü planın ağırlığı ya da geçen seferki aynı setinki, hangisi ağırsa.
+    private func isOver(_ next: NextSet, _ kg: Double, _ row: WorkoutRow) -> Bool {
+        isOverload(target: max(next.plannedKg, row.last(next.setIndex)?.kg ?? 0), entered: kg)
     }
 
     /// "Tamam": sıradaki seti ekrandaki değerlerle yazar, dinlenmeyi başlatır.
@@ -317,7 +322,7 @@ public struct Workout: Codable, Equatable, Sendable {
         let extra = next.extra == true ? extraPlan(row, template) : nil
         let setId = id ?? ID.make("st", 8, taken: taken)
         let already = entry.sets.contains { $0.type == .working && $0.overload == true }
-        let over = weighted && (overload || already && kg.map { isOverload(target: next.plannedKg, entered: $0) } == true)
+        let over = weighted && (overload || already && kg.map { isOver(next, $0, row) } == true)
         entry.sets.append(SessionSet(
             id: setId, type: .working, setIndex: next.setIndex, kg: weighted ? kg : nil, reps: timed ? nil : value, seconds: timed ? value : nil,
             distanceM: row.cardio == nil ? nil : next.distanceM, inclinePct: row.cardio == .walk ? next.inclinePct ?? 0 : nil,
@@ -382,7 +387,7 @@ public struct Workout: Codable, Equatable, Sendable {
         if rest?.setId == setId { rest = nil }
     }
 
-    /// "Geri al": bu antrenmanda en son yapılan çalışma seti silinir.
+    /// "Geri al": bu antrenmanda en son yapılan çalışma seti silinir; saatte yapılmış olsa da (ikisi tek antrenman).
     public mutating func undoLast(stamp: Stamp) {
         let last = doc.entries.flatMap(\.sets).filter { $0.type == .working }.max { ISO.ms($0.at) < ISO.ms($1.at) }
         if let last { delete(setId: last.id, stamp: stamp) }
@@ -390,16 +395,34 @@ public struct Workout: Codable, Equatable, Sendable {
     }
 
     /// Bir set (grupta bir tur) daha.
-    public mutating func addRound(_ key: String) { extraRounds[key, default: 0] += 1 }
+    public mutating func addRound(_ key: String) {
+        guard let unit = cursor(day, doc, focus: nil).units.first(where: { $0.id == key }), !unit.isSkipped else { return }
+        // Öteki cihazda yapılmış fazladan setler de sayılır.
+        let current = max(extraRounds[key] ?? 0, unit.members.map(\.extra).max() ?? 0)
+        if current < Self.maxExtraRounds { extraRounds[key] = current + 1 }
+    }
+    private static let maxExtraRounds = 10
 
-    /// Bugün yapılmayacak set plandan düşer; hareketin son seti düşmez (onun için `skip`).
-    public mutating func drop(rowId: String, setIndex: Int) {
-        guard let sets = day.rows[rowId]?.plan.sets, sets.count > 1, sets.contains(where: { $0.setIndex == setIndex }) else { return }
+    /// Bugün yapılmayacak set plandan düşer. Yapılmış set ve hareketin son seti düşmez (`delete`, `skip`).
+    public mutating func drop(rowId: String, setIndex: Int, stamp: Stamp) {
+        let planned = sets(rowId).filter { !$0.extra }
+        guard planned.count > 1, planned.contains(where: { $0.setIndex == setIndex && $0.logged == nil }) else { return }
         dropped[rowId, default: []].append(setIndex)
+        // Sunucu ve koç planlanan sayıyı setlerden okur: eski sayı kalsa hareket yarım görünürdü.
+        guard var entry = doc.entry(forRow: rowId) else { return }
+        let count = planned.count - 1
+        for index in entry.sets.indices where entry.sets[index].type == .working && !entry.sets[index].isExtra && entry.sets[index].plannedSetCount != count {
+            entry.sets[index].plannedSetCount = count
+            (entry.sets[index].editedAt, entry.sets[index].by) = (stamp.at, stamp.by)
+            (entry.updatedAt, entry.by) = (stamp.at, stamp.by)
+        }
+        entry.settle(planned: count, stamp)
+        put(entry)
     }
 
-    /// Hareketi (grupta hepsini) geçer; sona iner.
+    /// Hareketi (grupta hepsini) geçer; sona iner. Bitmiş ya da geçilmiş hareket olduğu gibi kalır.
     public mutating func skip(_ key: String, stamp: Stamp) {
+        guard let open = cursor(day, doc, focus: nil).units.first(where: { $0.id == key }), !open.isSkipped, !open.isFinished else { return }
         prepare(stamp)
         let units = cursor(day, doc, focus: nil).units
         guard let unit = units.first(where: { $0.id == key }) else { return }
@@ -428,10 +451,10 @@ public struct Workout: Codable, Equatable, Sendable {
     /// Aynıysa `delete`, ayrı setse `keep`. Kendiliğinden silinmez: gerçekten yapılmış bir set kaybolmasın.
     public var repeatedSet: SessionSet? {
         for entry in doc.entries {
-            var first: [Int: SessionSet] = [:]
+            var first = Set<Int>()
             for set in entry.working {
                 guard let index = set.setIndex else { continue }
-                if let earlier = first[index] { if earlier.by != set.by { return set } } else { first[index] = set }
+                if !first.insert(index).inserted { return set }
             }
         }
         return nil
@@ -441,11 +464,17 @@ public struct Workout: Codable, Equatable, Sendable {
     public mutating func keep(setId: String, stamp: Stamp) {
         guard let entry = doc.entries.first(where: { $0.sets.contains { $0.id == setId } }) else { return }
         let used = Set(entry.sets.filter { $0.type == .working }.compactMap(\.setIndex))
-        let planned = day.rows[entry.swappedFrom ?? entry.rowId ?? entry.id]?.plan.sets.map(\.setIndex) ?? []
-        let free = planned.first { !used.contains($0) }
+        let day = day, rowId = entry.swappedFrom ?? entry.rowId ?? entry.id
+        let row = day.rows[rowId], template = day.template(rowId)
+        let planned = row?.plan.sets ?? []
+        let free = planned.first { !used.contains($0.setIndex) }
+        let extra = free == nil ? row.flatMap { row in template.map { extraPlan(row, $0) } } : nil
         change(setId, stamp) { set in
-            set.setIndex = free ?? max(used.max() ?? 0, planned.max() ?? 0) + 1
+            set.setIndex = free?.setIndex ?? max(used.max() ?? 0, planned.map(\.setIndex).max() ?? 0) + 1
             if free == nil { set.extra = true }
+            // Hedef ve planlanan ağırlık yeni yerinindir; öneri bunlarla karşılaştırır.
+            if let free, let template, template.sets.indices.contains(free.setIndex) { set.target = template.sets[free.setIndex] } else if let extra { set.target = extra.target }
+            if set.kg != nil, let kg = free?.weightKg ?? extra?.kg { set.plannedKg = kg }
         }
     }
 

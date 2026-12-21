@@ -102,7 +102,10 @@ function slow(remaining: number | null): Record<string, unknown> {
   return remaining !== null && remaining < SLOW_REMAINING ? { slow: true } : {};
 }
 
-/** GitHub hataları yanıta: sınır 429 + Retry-After, çakışma 503 + Retry-After, geri kalanı durumuyla. */
+/**
+ * GitHub hataları yanıta: sınır 429 + Retry-After, çakışma 503 + Retry-After, geri kalanı durumuyla. Sunucunun GitHub
+ * yetkisi (401, 403, 404) 502'dir: olduğu gibi geçseydi telefon oturumu bitmiş ya da antrenmanı silinmiş sanırdı.
+ */
 function failure(deps: SessionRouteDeps, error: unknown, context: string): SessionRouteResult {
   deps.log(`[seans] ${context}: ${describeError(error)}`);
   if (error instanceof GithubError && error.rateLimited) {
@@ -120,7 +123,8 @@ function failure(deps: SessionRouteDeps, error: unknown, context: string): Sessi
     const message = error.text || locale === DEFAULT_LOCALE ? error.localized(locale) : textOf(deps).conflict;
     return { status: 503, body: { error: message, retryAfter: seconds }, headers: { 'Retry-After': String(seconds) } };
   }
-  const status = error instanceof GithubError && error.status >= 400 && error.status < 600 ? error.status : 502;
+  const own = error instanceof GithubError && error.status >= 400 && error.status < 600 && ![401, 403, 404].includes(error.status);
+  const status = own ? error.status : 502;
   return { status, body: { error: textOf(deps).sendFailed } };
 }
 

@@ -30,7 +30,13 @@ public struct WaterLog: Codable, Equatable, Sendable {
 
     public init(sips: Int, dayStart: Date) { (confirmed, self.dayStart) = (sips, dayStart) }
 
-    public mutating func startDay(_ start: Date, sips: Int) { (confirmed, dayStart) = (sips, start) }
+    /// Sunucunun yeni toplamı. Yanıtı gelmemiş yudum varsa uygulanmaz (`false`): toplam onu zaten içeriyor olabilir.
+    /// Önce `batch` yeniden gönderilip `confirm` edilir.
+    public mutating func startDay(_ start: Date, sips: Int) -> Bool {
+        guard sent.isEmpty else { return false }
+        (confirmed, dayStart) = (sips, start)
+        return true
+    }
 
     /// Artı ya da eksi bir yudum; sıfırın altına inmez.
     public mutating func sip(_ d: Int, at date: Date) {

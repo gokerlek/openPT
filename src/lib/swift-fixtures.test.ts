@@ -8,10 +8,24 @@ import type { SessionDoc } from './schemas/session.ts';
 import { mergeAll } from './session-merge.ts';
 import { bestOf, mergeBest, recordHits } from './session-records.ts';
 import type { TemplateBlock } from './template-plan.ts';
-import { dropAt, localWorkoutDay, nextUnitAfter, previousUnitBefore, restoreAt } from './workout-flow.ts';
-import type { ExtraRows, WorkoutDay, WorkoutRow } from './workout-plan.ts';
+import { addExercise, dropAt, listView, localWorkoutDay, nextUnitAfter, previousUnitBefore, restoreAt, swapRow } from './workout-flow.ts';
+import type { ExtraRow, ExtraRows, WorkoutDay, WorkoutRow } from './workout-plan.ts';
 import { acknowledgeRest, adjustRest, startRest, tickRest, type RestTimer } from './workout-rest.ts';
-import { afterLog, cursorOf, deleteSet, editSet, logSet, newSessionDoc, nextSet, setSetEffort, type SetDraft } from './workout-session.ts';
+import {
+  addExtraRound,
+  afterLog,
+  canDropSet,
+  cursorOf,
+  deleteSet,
+  droppedWith,
+  editSet,
+  logSet,
+  newSessionDoc,
+  nextSet,
+  setSetEffort,
+  syncPlannedCount,
+  type SetDraft,
+} from './workout-session.ts';
 
 /**
  * Swift çekirdeğinin (`apple/OpenPTKit`) örnekleri: aynı girdiyle iki dil aynı sonucu vermeli. Değerleri buradaki gerçek
@@ -105,6 +119,23 @@ const DAYS: Record<string, BlockInput[]> = {
   kardiyo: [{ kind: 'single', rest: 0, rows: [{ spec: 'sure', cardio: 'walk', last: true, sets: [{ min: 599, max: 1200, distanceM: 1000, inclinePct: 1 }] }] }, { kind: 'single', rest: 30, rows: [{ spec: 'halter', sets: straight(3), top: 40, adjusted: 'readiness', last: true, fewer: true }] }],
 };
 
+/** Muadil ya da eklenen hareket. */
+function extraOf(input: RowInput, name: string): ExtraRow {
+  return { exerciseId: name, row: rowOf(input, 'r_000099', 'b_000099', name), template: { id: 'r_000099', exerciseId: name, sets: input.sets }, restSeconds: 75 } as ExtraRow;
+}
+
+/** Danışanın kendi programından bir gün: ilk hareket muadiliyle değişmiş, sona bir hareket eklenmiş. */
+function changedDay(random: () => number) {
+  const plan: WorkoutDay = { ...dayOf(DAYS.superset!), source: 'own', programId: 'op_00000001', programName: 'Evde' } as WorkoutDay;
+  const swap = extraOf({ spec: 'kizak', sets: straight(3, 6, 10), top: 57 }, 'muadil');
+  const added = extraOf({ spec: 'halter', sets: ramp, top: 60 }, 'eklenen');
+  const start = newSessionDoc(plan, { today: '2026-12-22', now: new Date(START), writer: 'w_aaaaaa', random: bytes(random) });
+  const stamp = { at: iso(1000), by: 'w_aaaaaa' };
+  const swapped = swapRow(plan, start, { rowId: 'r_000001', extra: swap, stamp, random: bytes(random) });
+  const doc = addExercise(plan, swapped, { entryId: 'e_eklene', extra: added, stamp, random: bytes(random) });
+  return { plan, start: doc, extras: { 'r_000001:muadil': swap, 'e_eklene:eklenen': added } as ExtraRows };
+}
+
 function draftOf(random: () => number, day: WorkoutDay): SetDraft {
   const rowId = pick(random, Object.keys(day.rows));
   const row = day.rows[rowId]!;
@@ -114,11 +145,12 @@ function draftOf(random: () => number, day: WorkoutDay): SetDraft {
 /** Antrenmanı rastgele ama tekrarlanabilir adımlarla yürütür; her adımda beklenen sonuç. */
 function walk(name: string, seed: number) {
   const random = seeded(seed);
-  const plan = dayOf(DAYS[name]!);
-  const extras: ExtraRows = {};
-  const extraRounds: Record<string, number> = {};
-  const droppedSets: Record<string, number[]> = {};
-  const start = newSessionDoc(plan, { today: '2026-12-22', now: new Date(START), writer: 'w_aaaaaa', random: bytes(random) });
+  const changed = name === 'degisen' ? changedDay(random) : null;
+  const plan = changed?.plan ?? dayOf(DAYS[name]!);
+  const extras: ExtraRows = changed?.extras ?? {};
+  let extraRounds: Record<string, number> = {};
+  let droppedSets: Record<string, number[]> = {};
+  const start = changed?.start ?? newSessionDoc(plan, { today: '2026-12-22', now: new Date(START), writer: 'w_aaaaaa', random: bytes(random) });
   let doc: SessionDoc = start;
   let at = 0;
   const steps: unknown[] = [];
@@ -142,27 +174,38 @@ function walk(name: string, seed: number) {
       doc = result.doc;
       after = afterLog(day, before, doc, focus, next);
       op = { op: 'log', kg, value, setId: result.setId };
-    } else if (roll < 0.7 && logged.length > 0) {
+    } else if (roll >= 0.62 && roll < 0.68 && logged.length > 0) {
       const set = pick(random, logged);
       doc = deleteSet(day, doc, set.id, stamp);
       op = { op: 'delete', setId: set.id };
-    } else if (roll < 0.77 && logged.length > 0) {
+    } else if (roll >= 0.68 && roll < 0.74 && logged.length > 0) {
       const set = pick(random, logged);
       doc = editSet(doc, set.id, { ...(set.kg !== undefined ? { kg: set.kg + 2.5 } : {}), value: 7 }, stamp);
       op = { op: 'edit', setId: set.id, kg: set.kg === undefined ? undefined : set.kg + 2.5, value: 7 };
-    } else if (roll < 0.84 && logged.length > 0) {
+    } else if (roll >= 0.74 && roll < 0.8 && logged.length > 0) {
       const set = pick(random, logged);
       const effort = pick(random, ['easy', 'hard'] as const);
       doc = setSetEffort(doc, set.id, effort, stamp);
       op = { op: 'effort', setId: set.id, effort };
-    } else if (roll < 0.89) {
-      doc = dropAt(day, doc, key, stamp, bytes(random));
+    } else if (roll >= 0.8 && roll < 0.84) {
+      // Ekran bitmiş ya da geçilmiş harekette "Atla" göstermez.
+      const state = listView(day, doc).items.find((item) => item.key === key)?.state;
+      if (state === 'current' || state === 'pending') doc = dropAt(day, doc, key, stamp, bytes(random));
       op = { op: 'skip', key };
-    } else if (roll < 0.93) {
+    } else if (roll >= 0.84 && roll < 0.88) {
       doc = restoreAt(day, doc, key, stamp, bytes(random));
       op = { op: 'restore', key };
+    } else if (roll >= 0.88) {
+      const rowId = pick(random, Object.keys(day.rows));
+      const setIndex = Math.floor(random() * 4);
+      if (canDropSet(day, doc, rowId, setIndex)) {
+        droppedSets = droppedWith(droppedSets, rowId, setIndex, true);
+        doc = syncPlannedCount(localWorkoutDay({ plan, extras, extraRounds, droppedSets }, doc), doc, rowId, stamp);
+      }
+      op = { op: 'drop', rowId, setIndex };
     } else {
-      extraRounds[key] = (extraRounds[key] ?? 0) + 1;
+      // Yapılacak set kalmadıysa bir tur daha istenir; örnek ilerlemeyi sürdürür.
+      extraRounds = addExtraRound(day, doc, key);
       op = { op: 'round', key };
     }
     const now = localWorkoutDay({ plan, extras, extraRounds, droppedSets }, doc);
@@ -182,7 +225,7 @@ function walk(name: string, seed: number) {
       doc,
     });
   }
-  return { name: `${name}-${seed}`, plan, start, steps };
+  return { name: `${name}-${seed}`, plan, extras, start, steps };
 }
 
 function mergeCases() {
@@ -248,7 +291,7 @@ function recordCases() {
 }
 
 const FILES: Record<string, () => unknown> = {
-  antrenman: () => Object.keys(DAYS).flatMap((name) => [1, 2, 3].map((seed) => walk(name, seed))),
+  antrenman: () => [...Object.keys(DAYS), 'degisen'].flatMap((name) => [1, 2, 3, 4, 5, 6].map((seed) => walk(name, seed))),
   birlestirme: mergeCases,
   dinlenme: restCases,
   sayilar: numberCases,

@@ -243,6 +243,16 @@ function decide(ctx: Context): { plan: SessionPlan; note: Note } {
 const UP_REASONS = new Set<SuggestionReason>(['increase', 'range_increase', 'add_rep', 'add_time', 'reps_first']);
 const DOWN_REASONS = new Set<SuggestionReason>(['decrease', 'deload', 'calibrate', 'pain_reduce']);
 
+/** Süresi artan setlerin adımı. Tepesindeki set artmaz; aynı tepeli setler birlikte, en düşüğünden artar. */
+function timeStep(last: { values: number[]; tops: number[] } | undefined): number {
+  const lowest = new Map<number, number>();
+  last?.values.forEach((value, index) => {
+    const top = last.tops[index] ?? Infinity;
+    lowest.set(top, Math.min(lowest.get(top) ?? Infinity, value));
+  });
+  return Math.max(...[...lowest].map(([top, value]) => (value < top ? durationStep(value) : 0)), 0) || durationStep(0);
+}
+
 /** Danışan dilinde gerekçe (§5.7): "+2,5 kg · hedefe ulaştın", "Bir kez daha, sonra artır", "Tanışma 2/4 · …". */
 function explain(ctx: Context, plan: SessionPlan, note: Note, locale: Locale): Why {
   const { spec, sets, exposure, tuning } = ctx;
@@ -299,7 +309,7 @@ function explain(ctx: Context, plan: SessionPlan, note: Note, locale: Locale): W
       detail = t.addRepDetail(values, weighted, topText);
       break;
     case 'add_time': {
-      const step = durationStep(Math.min(...(last?.values ?? [0])));
+      const step = timeStep(last);
       chip = t.addTimeChip(step);
       detail = t.addTimeDetail(values, step, topText);
       break;

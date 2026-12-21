@@ -435,8 +435,11 @@ export async function signInClient(store: ClientStore, items: ClientIndexEntry[]
   const row = findSignIn(store.secret, items, identity);
   if (!row) return { ok: false, reason: 'unregistered' };
   const { id } = row;
-  const cached = parseHandoffLog(await store.readHandoffCached(id));
-  if (cached && handoffRejection(cached.log, identity)) return { ok: false, reason: 'used' };
+  // Önce önbellek (GitHub'a gitmeden), sonra taze liste: reddedilecek belirteç hesabı kayda bağlamasın.
+  for (const read of [store.readHandoffCached, store.readHandoff]) {
+    const parsed = parseHandoffLog(await read(id));
+    if (parsed && handoffRejection(parsed.log, { ...identity, idToken: true })) return { ok: false, reason: 'used' };
+  }
 
   const client = await bindAccount(store, id, identity);
   if (!client) return { ok: false, reason: 'unregistered' };

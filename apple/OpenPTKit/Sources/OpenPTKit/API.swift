@@ -30,6 +30,8 @@ public struct SavedSession: Decodable, Equatable, Sendable {
     public var doc: SessionDoc
     /// Sunucu daha seyrek gönderim istiyor.
     public var slow: Bool?
+    /// Antrenman daha önce bitirilmişti; gönderilen belge yazılmadı.
+    var already: Bool?
 }
 
 /// Koçun kendi sunucusuyla konuşan istemci. Oturum çerezdedir; istek yalnız bu sunucuya gider.
@@ -56,7 +58,8 @@ public struct APIClient: Sendable {
               let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased(), !host.isEmpty, parts.user == nil, parts.password == nil,
               scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1"].contains(host)) else { throw APIError.badAddress }
         var out = URLComponents()
-        (out.scheme, out.host, out.port) = (scheme, host, parts.port)
+        // Varsayılan kapı yazılmaz: sunucu kökeni onsuz bilir.
+        (out.scheme, out.host, out.port) = (scheme, host, parts.port == (scheme == "https" ? 443 : 80) ? nil : parts.port)
         guard let url = out.url else { throw APIError.badAddress }
         return url
     }
@@ -80,7 +83,20 @@ public struct APIClient: Sendable {
 
     public func session(_ id: String) async throws -> SavedSession { try await send("GET", "/api/me/sessions/\(id)") }
     public func save(_ doc: SessionDoc) async throws -> SavedSession { try await send("PUT", "/api/me/sessions/\(doc.id)", body: doc) }
-    public func finish(_ doc: SessionDoc) async throws -> SavedSession { try await send("POST", "/api/me/sessions/\(doc.id)/finish", body: ["doc": doc]) }
+
+    /// Başka cihazda daha önce bitirildiyse ve burada orada olmayan set varsa `finishedElsewhere`: "Bu setler de eklensin mi?"
+    /// diye sorulur, evetse `addSets`.
+    public func finish(_ doc: SessionDoc) async throws -> SavedSession {
+        let saved: SavedSession = try await send("POST", "/api/me/sessions/\(doc.id)/finish", body: ["doc": doc])
+        if saved.already == true, doc.setsMissing(from: saved.doc) > 0 { throw APIError.finishedElsewhere(saved.doc) }
+        return saved
+    }
+
+    /// Bitmiş antrenmana buradaki setleri ekler; aynı set iki kez eklenmez.
+    public func addSets(of doc: SessionDoc) async throws -> SavedSession {
+        struct Patch: Encodable { var writer: String; var addSets: [SessionEntry] }
+        return try await send("PATCH", "/api/me/sessions/\(doc.id)", body: Patch(writer: doc.writer, addSets: doc.entries))
+    }
 
     private struct Failure: Decodable { var error: String?; var code: String?; var reason: String?; var doc: SessionDoc? }
 
@@ -105,7 +121,7 @@ public struct APIClient: Sendable {
         }
         let failure = try? JSONDecoder().decode(Failure.self, from: data)
         switch http.statusCode {
-        case 401: throw APIError.signedOut
+        case 401 where failure?.code != "token_invalid": throw APIError.signedOut
         case 404 where failure?.code == "account_not_found": throw APIError.accountNotFound
         case 409: if let doc = failure?.doc, failure?.reason == "finished" { throw APIError.finishedElsewhere(doc) }
         case 410: throw APIError.deleted

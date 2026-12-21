@@ -18,6 +18,8 @@ private struct WalkCase: Decodable {
         var kg: Double?
         var value: Int?
         var setId: String?
+        var rowId: String?
+        var setIndex: Int?
         var effort: Effort?
         var after: AfterLog?
         var progress: WorkoutCursor.Progress
@@ -29,15 +31,18 @@ private struct WalkCase: Decodable {
     }
     var name: String
     var plan: WorkoutDay
+    var extras: [String: ExtraRow]
     var start: SessionDoc
     var steps: [Step]
 }
 
 @Test func antrenmanAkisiSunucuylaAyni() throws {
     let cases: [WalkCase] = try ornek("antrenman")
-    #expect(cases.count == 15)
+    #expect(cases.count == 36)
     for item in cases {
         var workout = Workout(day: item.plan, doc: item.start, writer: "w_aaaaaa")
+        workout.extras = item.extras
+        #expect(Workout(day: item.plan, today: "2026-12-22", now: .now, writer: "w_aaaaaa").doc.program == item.start.program)
         for (index, step) in item.steps.enumerated() {
             let place: Comment = "\(item.name) adım \(index) \(step.op)"
             workout.focus = step.focus
@@ -54,6 +59,7 @@ private struct WalkCase: Decodable {
             case "effort": workout.setEffort(step.effort, setId: step.setId!, stamp: step.stamp)
             case "skip": workout.skip(step.key, stamp: step.stamp)
             case "restore": workout.restore(step.key, stamp: step.stamp)
+            case "drop": workout.drop(rowId: step.rowId!, setIndex: step.setIndex!, stamp: step.stamp)
             case "round": workout.addRound(step.key)
             default: Issue.record("bilinmeyen adım \(step.op)")
             }

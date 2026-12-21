@@ -166,5 +166,10 @@ describe('antrenman uçları: GitHub sınırı', () => {
 
     gh.failNext('head', new GithubError('ulaşılamadı', 502));
     assert.equal((await finishRoute(deps, jsonHeaders(), ORIGIN, ID, { doc: doc() })).status, 502);
+    // Sunucunun GitHub yetkisi bozuksa danışanın oturumu bitmiş ya da antrenman silinmiş gibi görünmez.
+    for (const status of [401, 403, 404]) {
+      gh.failNext('head', new GithubError('yetki', status));
+      assert.equal((await finishRoute(deps, jsonHeaders(), ORIGIN, ID, { doc: doc() })).status, 502, String(status));
+    }
   });
 });

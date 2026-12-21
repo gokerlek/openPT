@@ -218,7 +218,8 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
 @Test func gonderilmemisDununSuyuBugunSayilmazAmaKaybolmaz() {
     var water = WaterLog(sips: 0, dayStart: stamp(0).date)
     water.sip(1, at: stamp(1).date)
-    water.startDay(stamp(86_400).date, sips: 0)
+    let kabul1 = water.startDay(stamp(86_400).date, sips: 0)
+    #expect(kabul1)
     #expect(water.sips == 0)
     #expect(water.pending.count == 1)
 }
@@ -267,6 +268,106 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     phone.keep(setId: second.id, stamp: stamp(4))
     #expect(phone.repeatedSet == nil)
     #expect(phone.sets("r_000001").filter(\.extra).count == 1)
+}
+
+@Test func puanlananTekrarSetiYineSorulur() throws {
+    var phone = try antrenman()
+    var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
+    phone.log(stamp: stamp(1))
+    watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
+    phone.merge(watch.doc)
+    let second = try #require(phone.repeatedSet)
+    phone.setEffort(.good, setId: second.id, stamp: stamp(6))
+    #expect(phone.repeatedSet?.id == second.id)
+}
+
+@Test func ayriSetYeniYerininHedefiniAlir() throws {
+    var phone = try antrenman()
+    var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
+    phone.log(stamp: stamp(1))
+    watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
+    phone.merge(watch.doc)
+    let second = try #require(phone.repeatedSet)
+    phone.keep(setId: second.id, stamp: stamp(6))
+    let moved = try #require(phone.doc.entries[0].sets.first { $0.id == second.id })
+    #expect(moved.setIndex == 1)
+    #expect(moved.plannedKg == 60)
+    #expect(moved.target == SetTarget(min: 6, max: 8))
+}
+
+// MARK: Set silme, ekleme, geçme
+
+@Test func silinenSettenSonraHareketTamamdir() throws {
+    var workout = try antrenman()
+    workout.log(stamp: stamp(1))
+    workout.drop(rowId: "r_000001", setIndex: 1, stamp: stamp(2))
+    #expect(workout.doc.entries[0].status == .done)
+    #expect(workout.doc.entries[0].sets[0].plannedSetCount == 1)
+}
+
+@Test func yapilmisSetPlandanDusmez() throws {
+    var workout = try antrenman()
+    workout.log(stamp: stamp(1))
+    workout.drop(rowId: "r_000001", setIndex: 0, stamp: stamp(2))
+    #expect(workout.sets("r_000001").count == 2)
+}
+
+@Test func otekiCihazinFazladanSetindenSonraBirSetDahaEklenir() throws {
+    var phone = try antrenman()
+    var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
+    for second in 1...2 { watch.log(stamp: Stamp(at: stamp(Double(second)).date, by: "w_bbbbbb")) }
+    watch.addRound("b_000001")
+    watch.focus = "b_000001"
+    watch.log(stamp: Stamp(at: stamp(3).date, by: "w_bbbbbb"))
+    phone.merge(watch.doc)
+    phone.addRound("b_000001")
+    #expect(phone.sets("r_000001").filter { $0.extra && $0.logged == nil }.count == 1)
+}
+
+@Test func bitmisHareketGecilemez() throws {
+    var workout = try antrenman()
+    workout.log(stamp: stamp(1))
+    workout.log(stamp: stamp(2))
+    workout.skip("b_000001", stamp: stamp(3))
+    #expect(workout.doc.entries.first { $0.rowId == "r_000001" }?.status == .done)
+}
+
+@Test func gecenSeferkiAgirlikAsiriSayilmaz() throws {
+    var day = try gun()
+    day.rows["r_000001"]?.lastTime = [.init(setIndex: 0, kg: 100, value: 10), .init(setIndex: 1, kg: 100, value: 6)]
+    var workout = Workout(day: day, today: "2026-12-22", now: stamp(0).date, writer: "w_aaaaaa")
+    workout.turn(.weight, by: 20)
+    #expect(workout.asksOverload)
+    workout.log(overload: true, stamp: stamp(1))
+    #expect(workout.next?.kg == 100)
+    workout.log(stamp: stamp(2))
+    #expect(workout.doc.entries[0].sets.map(\.overload) == [true, nil])
+}
+
+@Test func baskaCihazdaBitenAntrenmandaEksikSetlerBilinir() throws {
+    var phone = try antrenman()
+    phone.log(stamp: stamp(1))
+    let server = phone.finished(at: stamp(2))
+    #expect(phone.doc.setsMissing(from: server) == 0)
+    phone.log(stamp: stamp(3))
+    #expect(phone.doc.setsMissing(from: server) == 1)
+    var deleted = server
+    deleted.deletedSetIds = phone.doc.entries.flatMap(\.sets).map(\.id)
+    #expect(phone.doc.setsMissing(from: deleted) == 0, "sunucuda silinen set eksik sayılmaz")
+}
+
+@Test func yanitiGelmeyenYudumIkiKezSayilmaz() {
+    var water = WaterLog(sips: 0, dayStart: stamp(0).date)
+    water.sip(1, at: stamp(1).date)
+    let sent = water.batch()
+    // Sunucu yazdı, yanıt kayboldu: toplam bu yudumu içeriyor olabilir.
+    let kabul2 = water.startDay(stamp(0).date, sips: 1)
+    #expect(!kabul2)
+    #expect(water.sips == 1)
+    water.confirm(sent, sips: 1)
+    let kabul3 = water.startDay(stamp(0).date, sips: 1)
+    #expect(kabul3)
+    #expect(water.sips == 1)
 }
 
 // MARK: Gönderim kuyruğu

@@ -93,12 +93,16 @@ export function parseHandoffLog(stored: { content: unknown; sha: string } | null
   return parsed.success ? { log: parsed.output, sha: stored.sha } : null;
 }
 
+/** Kimlik belirtecinin anı sağlayıcının saatidir, saniyeye yuvarlanır: çıkıştan hemen sonraki giriş reddedilmesin. */
+const ID_TOKEN_CLOCK_SKEW_MS = 10_000;
+
 /**
  * Anahtarı listeyle reddetmenin sebebi ya da null: daha önce kullanıldı (`used`) ya da danışanın son çıkışından önce
  * üretildi (`signedOut`). Önbellekteki listeyle ön karar için de (GitHub'a gitmeden).
  */
-export function handoffRejection(log: HandoffLog, handoff: Pick<Handoff, 'digest' | 'issuedAt'>): 'used' | 'signedOut' | null {
-  if (log.notBefore && Date.parse(handoff.issuedAt) < Date.parse(log.notBefore)) return 'signedOut';
+export function handoffRejection(log: HandoffLog, handoff: Pick<Spendable, 'digest' | 'issuedAt' | 'idToken'>): 'used' | 'signedOut' | null {
+  const issued = Date.parse(handoff.issuedAt) + (handoff.idToken ? ID_TOKEN_CLOCK_SKEW_MS : 0);
+  if (log.notBefore && issued < Date.parse(log.notBefore)) return 'signedOut';
   return log.used.some((entry) => entry.digest === handoff.digest) ? 'used' : null;
 }
 

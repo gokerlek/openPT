@@ -417,6 +417,9 @@ describe('gerekçe: danışan dilinde çip ve metin (§5.7)', () => {
   test('uzun sürede artış 1 dakika', () => {
     const timed: LoadSpec = { trackingType: 'duration', loadStepKg: 0, minLoadKg: 0 };
     assert.equal(why({ stage: 'novice', spec: timed, sets: [{ min: 1200, max: 2400 }], history: [sets(0, [1200])] }).chip, '+60 sn hedefle');
+    // Kısa set tepesinde; artan, uzun olan: çip onun adımını söyler.
+    const mixed = why({ stage: 'novice', spec: timed, sets: [{ min: 30, max: 45 }, { min: 600, max: 1200 }], history: [sets(0, [45, 700])] });
+    assert.equal(mixed.chip, '+60 sn hedefle');
   });
 
   test('ayarlar tek yerde', () => {
