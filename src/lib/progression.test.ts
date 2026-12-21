@@ -1158,3 +1158,26 @@ describe('hafif seans ve tıkanma saymayan seans (tasarım §5.2, §5.5)', () =>
     for (const reason of ['confirm_increase', 'calibrate', 'reps_first', 'lighter_retry'] as const) assert.ok(REASON_LABELS[reason].length > 0);
   });
 });
+
+describe('koç denemesinden: cevapsız zorluk ve uzun süre', () => {
+  const threeSets: SetTarget[] = [{ min: 8, max: 12 }, { min: 8, max: 12 }, { min: 8, max: 12 }];
+
+  test('zorluk sorulmamışsa ağırlık kalır ama "hedefin altında" denmez', () => {
+    const history = [sets(40, [12, 12, 12], 'unknown')];
+    assert.deepEqual(nextSession({ spec: barbell, rule: double, history }), { weightKg: 40, target: 8, reason: 'effort_unknown' });
+    const plan = planSession({ spec: barbell, rule: double, sets: threeSets, history });
+    assert.deepEqual([plan.reason, plan.topWeightKg], ['effort_unknown', 40]);
+    // Gerçekten kaçırılan set hâlâ "hedefin altında".
+    assert.equal(nextSession({ spec: barbell, rule: double, history: [sets(40, [12, 12, 5], 'unknown')] }).reason, 'hold');
+  });
+
+  test('10 dakika ve üstünde artış 1 dakika, altında 5 saniye', () => {
+    const walk: ProgressionRule = { scheme: 'double', targetMin: 1200, targetMax: 2400, targetRir: 2 };
+    assert.equal(nextSession({ spec: timed, rule: walk, history: [sets(0, [1200])] }).target, 1260);
+    const one: SetTarget[] = [{ min: 1200, max: 2400 }];
+    assert.equal(planSession({ spec: timed, rule: walk, sets: one, history: [sets(0, [1200])] }).sets[0]?.target, 1260);
+    const plank: ProgressionRule = { ...walk, targetMin: 30, targetMax: 60 };
+    assert.equal(nextSession({ spec: timed, rule: plank, history: [sets(0, [30])] }).target, 35);
+    assert.match(describeRule(walk, timed), /60 sn eklenir/);
+  });
+});

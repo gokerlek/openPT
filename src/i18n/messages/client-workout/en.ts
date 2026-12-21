@@ -200,6 +200,9 @@ const en: Shape<typeof tr> = {
     addTimeDetail: (values, seconds, top) => `Last time: ${values}. +${seconds} s each set; once every set reaches ${top}, a harder variation is suggested.`,
     holdChip: (weighted) => (weighted ? 'Same weight · complete the target' : 'Same target · complete it'),
     holdDetail: (values, weighted) => `Last time: ${values}: one set fell short of the target. Try again with the same ${weighted ? 'weight' : 'target'}.`,
+    effortUnknownChip: (weighted) => (weighted ? 'Same weight · rate the effort' : 'Same target · rate the effort'),
+    effortUnknownDetail: (values, weighted) =>
+      `Last time: ${values}, but you didn't rate how hard it was. Rate it after today's last set and the ${weighted ? 'weight' : 'target'} can go up.`,
     incompleteChip: (weighted) => (weighted ? 'Same weight · last time unfinished' : 'Same target · last time unfinished'),
     decreaseChip: (signed) => `${signed} · last time was tough`,
     decreaseIntro: (values) => `Last time: ${values}: you fell short of the target. During the intro stage, the weight drops a little right away; this doesn't count as a stall.`,

@@ -160,6 +160,12 @@ describe('dikkat: ilerlemeyen hareket [sentez]', () => {
     assert.deepEqual(stalls, [{ exerciseId: 'bench-press', streak: 2, declining: false, lastDate: '2026-09-19' }]);
   });
 
+  test('zorluk işaretlenmediği için artmayan antrenman tıkanma değildir, seriyi de kesmez', () => {
+    assert.deepEqual(exerciseStalls({ items: [row('2026-09-10', [bench('effort_unknown')]), row('2026-09-12', [bench('effort_unknown')])] }), []);
+    const mixed = exerciseStalls({ items: [row('2026-09-10', [bench('hold')]), row('2026-09-12', [bench('effort_unknown')]), row('2026-09-15', [bench('hold')])] });
+    assert.equal(mixed[0]?.streak, 2);
+  });
+
   test('Tanışma, ayar seansı, bir defalık ve hafif hareket tıkanma sayılmaz; tek tıkanma madde değil', () => {
     const stalls = exerciseStalls({
       items: [

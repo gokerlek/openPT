@@ -6,7 +6,7 @@ import {
   decreaseWeight,
   DELOAD_FACTOR,
   deloadWeight,
-  DURATION_STEP_SECONDS,
+  durationStep,
   gridOf,
   isFullLoad,
   LIGHTEN_FACTOR,
@@ -298,9 +298,15 @@ function explain(ctx: Context, plan: SessionPlan, note: Note, locale: Locale): W
       chip = t.addRepChip;
       detail = t.addRepDetail(values, weighted, topText);
       break;
-    case 'add_time':
-      chip = t.addTimeChip(DURATION_STEP_SECONDS);
-      detail = t.addTimeDetail(values, DURATION_STEP_SECONDS, topText);
+    case 'add_time': {
+      const step = durationStep(Math.min(...(last?.values ?? [0])));
+      chip = t.addTimeChip(step);
+      detail = t.addTimeDetail(values, step, topText);
+      break;
+    }
+    case 'effort_unknown':
+      chip = t.effortUnknownChip(weighted);
+      detail = t.effortUnknownDetail(values, weighted);
       break;
     case 'hold':
       chip = t.holdChip(weighted);
@@ -484,7 +490,7 @@ const PROGRESS_REASONS = new Set(['increase', 'add_rep', 'add_time', 'reps_first
  * Hafifletilmiş gün (`lighten`, yoklama) de sayılır: toparlanma iyi değildi [sentez]. Bugünün planının
  * gerekçesi de bununla okunur (`set-suggestions.ts`: bugün "aynı ağırlık" ya da hafif günse ilerleme yok).
  */
-export const STALL_REASONS: ReadonlySet<string> = new Set(['hold', 'decrease', 'deload', 'lighter_retry', 'lighten']);
+export const STALL_REASONS: ReadonlySet<string> = new Set(['hold', 'effort_unknown', 'decrease', 'deload', 'lighter_retry', 'lighten']);
 
 export type SetIncreaseRow = {
   rowId: string;

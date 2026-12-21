@@ -258,8 +258,8 @@ export type AttentionFacts = {
 /* --- özet --- */
 
 const STALL_REASONS = new Set(['hold', 'decrease']);
-/** Seriyi ne artıran ne kesen gerekçeler: eksik, hafif ilk kez, yoklamayla hafifletilmiş, ağrı kuralı, ara. */
-const NEUTRAL_REASONS = new Set(['incomplete', 'lighter_retry', 'lighten', 'pain_hold', 'pain_reduce', 'pain_reduce_unavailable', 'paused']);
+/** Seriyi ne artıran ne kesen gerekçeler: eksik, zorluğu işaretlenmemiş, hafif ilk kez, yoklamayla hafifletilmiş, ağrı kuralı, ara. */
+const NEUTRAL_REASONS = new Set(['incomplete', 'effort_unknown', 'lighter_retry', 'lighten', 'pain_hold', 'pain_reduce', 'pain_reduce_unavailable', 'paused']);
 
 function rowTime(row: { startedAt?: string | undefined; date: string }): number {
   const at = Date.parse(row.startedAt ?? `${row.date}T00:00:00.000Z`);

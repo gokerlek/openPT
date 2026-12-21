@@ -209,6 +209,9 @@ const tr = {
       `Geçen sefer ${values}. Her sette +${seconds} sn; bütün setlerde ${top} olunca zor bir varyasyon önerilir.`,
     holdChip: (weighted: boolean) => (weighted ? 'Aynı ağırlık · hedefi tamamla' : 'Aynı hedef · tamamla'),
     holdDetail: (values: string, weighted: boolean) => `Geçen sefer ${values}: bir set hedefin altında kaldı. Aynı ${weighted ? 'ağırlıkla' : 'hedefle'} tekrar dene.`,
+    effortUnknownChip: (weighted: boolean) => (weighted ? 'Aynı ağırlık · zorluğu işaretle' : 'Aynı hedef · zorluğu işaretle'),
+    effortUnknownDetail: (values: string, weighted: boolean) =>
+      `Geçen sefer ${values}, ama ne kadar zorlandığını işaretlemedin. Bugün son setten sonra işaretlersen ${weighted ? 'ağırlık' : 'hedef'} artabilir.`,
     incompleteChip: (weighted: boolean) => (weighted ? 'Aynı ağırlık · geçen sefer yarım' : 'Aynı hedef · geçen sefer yarım'),
     decreaseChip: (signed: string) => `${signed} · geçen sefer zorladı`,
     decreaseIntro: (values: string) => `Geçen sefer ${values}: hedefin altında kaldın. Tanışmada ağırlık hemen biraz iner; bu tıkanma sayılmaz.`,

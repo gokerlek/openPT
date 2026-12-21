@@ -407,6 +407,18 @@ describe('gerekçe: danışan dilinde çip ve metin (§5.7)', () => {
     assert.equal(hold.detail, 'Geçen sefer 40 sn. Her sette +5 sn; bütün setlerde 60 sn olunca zor bir varyasyon önerilir.');
   });
 
+  test('zorluk sorulmamış: neden artmadığını söyler, "hedefin altında" demez', () => {
+    const asked = why({ stage: 'novice', history: [sets(100, [12, 12, 12], 'unknown')] });
+    assert.equal(asked.tone, 'hold');
+    assert.equal(asked.chip, 'Aynı ağırlık · zorluğu işaretle');
+    assert.equal(asked.detail, 'Geçen sefer 12 · 12 · 12, ama ne kadar zorlandığını işaretlemedin. Bugün son setten sonra işaretlersen ağırlık artabilir.');
+  });
+
+  test('uzun sürede artış 1 dakika', () => {
+    const timed: LoadSpec = { trackingType: 'duration', loadStepKg: 0, minLoadKg: 0 };
+    assert.equal(why({ stage: 'novice', spec: timed, sets: [{ min: 1200, max: 2400 }], history: [sets(0, [1200])] }).chip, '+60 sn hedefle');
+  });
+
   test('ayarlar tek yerde', () => {
     assert.deepEqual(RECOMMEND_TUNING, { lowerBodyPct: 0.05, otherPct: 0.025, maxPct: 0.1, repsFirstExtra: 2, calibrateFactor: 0.9 });
   });

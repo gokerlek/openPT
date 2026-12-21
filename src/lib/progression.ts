@@ -169,6 +169,8 @@ export type SuggestionReason =
   | 'add_rep'
   | 'add_time'
   | 'hold'
+  // Hedefler tuttu ama zorluk işaretlenmedi: artış için bilgi yok, tıkanma da değil.
+  | 'effort_unknown'
   | 'incomplete'
   | 'decrease'
   | 'deload'
@@ -209,8 +211,8 @@ export const DELOAD_FACTOR = 0.9;
 export const LIGHTEN_FACTOR = 0.85;
 /** Azaltma oranı: en yakın adıma yuvarlanır, en az bir adım. */
 export const DECREASE_RATIO = 0.05;
-/** Süreli harekette antrenman başına eklenen süre (sn). */
-export const DURATION_STEP_SECONDS = 5;
+/** Süreli harekette antrenman başına eklenen süre (sn): kısa duruşta 5 sn, 10 dakika ve üstünde (yürüyüş, bisiklet) 1 dk. */
+export const durationStep = (seconds: number): number => (seconds >= 600 ? 60 : 5);
 /** Aşırı yük uyarısı: hedef + max(hedef × %20, 5 kg) (v1 K14). */
 export const OVERLOAD_RATIO = 0.2;
 export const OVERLOAD_MIN_KG = 5;
@@ -543,7 +545,7 @@ export function nextSession({
   // Yarıda bırakıldı (hafifletme antrenmanı değil): yapılmayan set tepeye ulaşmadı sayılır, tıkanma değil.
   const incomplete = short(last) && failedStreak(chain.slice(0, -1), failed, short) < DELOAD_AFTER_FAILED;
   const lowest = Math.min(...last.map((set) => set.value));
-  if (!incomplete && last.some(set=>set.effort==='unknown') && !sessionFailed(last,rule)) return {weightKg:kept,target:rule.targetMin,reason:'hold'};
+  if (!incomplete && last.some((set) => set.effort === 'unknown') && !sessionFailed(last, rule)) return { weightKg: kept, target: rule.targetMin, reason: 'effort_unknown' };
 
   if (grid) {
     if (!incomplete && last.every((set) => missed(set, rule))) {
@@ -574,7 +576,7 @@ export function nextSession({
   }
   return {
     weightKg: weight,
-    target: withinRange(lowest + (isDuration ? DURATION_STEP_SECONDS : 1)),
+    target: withinRange(lowest + (isDuration ? durationStep(lowest) : 1)),
     reason: isDuration ? 'add_time' : 'add_rep',
   };
 }
@@ -716,7 +718,7 @@ function largestTop(weightKg: number, loadPct: number, spec: LoadSpec, grid: Gri
  * Gruplar satırın bugünkü setlerine göredir; hedef bugünkü aralığa kırpılır (8–12'den 8–15'e
  * genişletilen satırda 12 → 13).
  */
-function groupTargets(sets: readonly SetTarget[], pairs: readonly Pair[], unit: number): number[] {
+function groupTargets(sets: readonly SetTarget[], pairs: readonly Pair[], unit: (value: number) => number): number[] {
   const key = (set: SetTarget) => `${set.min}-${set.max}@${isFullLoad(set) ? 100 : set.loadPct}`;
   const lowest = new Map<string, number>();
   for (const { current, result } of pairs) {
@@ -725,7 +727,7 @@ function groupTargets(sets: readonly SetTarget[], pairs: readonly Pair[], unit: 
   }
   return sets.map((set) => {
     const value = lowest.get(key(set));
-    return value === undefined ? set.min : Math.min(set.max, Math.max(set.min, value + unit));
+    return value === undefined ? set.min : Math.min(set.max, Math.max(set.min, value + unit(value)));
   });
 }
 
@@ -930,7 +932,7 @@ export function planSession({
   const incomplete = lastSession.short && failedStreak(chain.slice(0, -1), stalled, neutralSession) < DELOAD_AFTER_FAILED;
 
   const decisive = deciding(last);
-  if (!incomplete && decisive.some(pair=>!pair.set.amrap && pair.result.effort==='unknown') && !decisive.some(missedPair)) return build(kept,mins,'hold');
+  if (!incomplete && decisive.some((pair) => !pair.set.amrap && pair.result.effort === 'unknown') && !decisive.some(missedPair)) return build(kept, mins, 'effort_unknown');
   if (grid) {
     // Bütün setler tıkandıysa iner; karar setlerinden biri tıkandıysa (yüzdeli setler iyi olsa da) korunur.
     if (!incomplete && last.every(missedPair)) {
@@ -940,7 +942,7 @@ export function planSession({
     if (decisive.some(missedPair)) return build(kept, mins, 'hold');
     if (incomplete) return build(kept, mins, 'incomplete');
     const reached = decisive.every(reachedPair);
-    const grouped = groupTargets(sets, last, 1);
+    const grouped = groupTargets(sets, last, () => 1);
     const addRep = sets.map((set, index) => (set.amrap ? set.min : (grouped[index] ?? set.min)));
     if (rule.scheme === 'linear' || reached) {
       const rated = decisive.filter((pair) => !pair.set.amrap);
@@ -961,7 +963,7 @@ export function planSession({
   if (decisive.some(missedPair)) return build(light, mins, 'hold');
   if (incomplete) return build(light, mins, 'incomplete');
   if (decisive.every(reachedPair)) return build(light, sets.map((set) => set.max), 'harder_variant');
-  return build(light, groupTargets(sets, last, isDuration ? DURATION_STEP_SECONDS : 1), isDuration ? 'add_time' : 'add_rep');
+  return build(light, groupTargets(sets, last, isDuration ? durationStep : () => 1), isDuration ? 'add_time' : 'add_rep');
 }
 
 /**
@@ -1207,6 +1209,6 @@ export function describeRule(rule: ProgressionRule, spec: LoadSpec, locale: Loca
     return t.weighted(range, growth, DELOAD_AFTER_FAILED, Math.round((1 - DELOAD_FACTOR) * 100), effort);
   }
 
-  const growth = isDuration ? t.durationGrowth(DURATION_STEP_SECONDS, rule.targetMax) : t.repsGrowth(rule.targetMax);
+  const growth = isDuration ? t.durationGrowth(durationStep(rule.targetMin), rule.targetMax) : t.repsGrowth(rule.targetMax);
   return t.plain(range, growth, effort);
 }

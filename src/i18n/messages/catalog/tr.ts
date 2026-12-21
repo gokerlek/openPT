@@ -293,6 +293,7 @@ const tr = {
       add_rep: 'Aynı ağırlık, bir tekrar daha.',
       add_time: 'Aynı hareket, biraz daha uzun.',
       hold: 'Hedefin altında kaldı: aynı ağırlıkla tekrar dene.',
+      effort_unknown: 'Zorluk işaretlenmedi: bu yüzden artış yok.',
       incomplete: 'Antrenman tamamlanmadı: artış yok, aynı ağırlıkla tekrar dene.',
       decrease: 'Çok zorladı: ağırlık biraz azalıyor.',
       deload: 'Üst üste tıkandı: hafif bir antrenman.',

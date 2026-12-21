@@ -270,6 +270,7 @@ const en: Shape<typeof tr> = {
       add_rep: 'Same weight, one more rep.',
       add_time: 'Same exercise, a little longer.',
       hold: 'Below target: try again with the same weight.',
+      effort_unknown: 'Effort was not rated, so there is no increase.',
       incomplete: 'Workout not completed: no increase, try again with the same weight.',
       decrease: 'That was too hard: the weight goes down a little.',
       deload: 'Stalled several times in a row: a lighter workout.',

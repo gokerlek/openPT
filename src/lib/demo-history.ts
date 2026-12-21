@@ -399,7 +399,7 @@ type Decline = { exerciseId: string; title: string; start: string; key: string |
 
 const SKIP_REASONS: readonly Exclude<SkipReason, 'other'>[] = ['no_time', 'tired', 'busy', 'no_equipment'];
 /** Tıkanmayı başlatabilen plan gerekçeleri (hafifletme ve ilk antrenman değil). */
-const STALL_START = new Set(['increase', 'add_rep', 'hold', 'confirm_increase', 'reps_first', 'device_max', 'lighter_retry']);
+const STALL_START = new Set(['increase', 'add_rep', 'hold', 'effort_unknown', 'confirm_increase', 'reps_first', 'device_max', 'lighter_retry']);
 
 const MINUTE = 60_000;
 
