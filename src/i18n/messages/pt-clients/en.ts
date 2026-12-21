@@ -14,6 +14,7 @@ const en: Shape<typeof tr> = {
     archivedInvite: "Can't create an invite for an archived client.",
     healthOff: 'The health module is off.',
     consentChanged: 'Your trainer changed the information being asked for. Reload the page and look again.',
+    signInEmailTaken: 'This email is registered to another client.',
     saveFailed: "Couldn't save the client.",
     deleteFailed: "Couldn't delete the client.",
     inviteFailed: "Couldn't create the invite.",
@@ -58,7 +59,7 @@ const en: Shape<typeof tr> = {
     expired: 'Invite expired',
     locked: 'Invite locked',
     joinedDetail: (first: string, newCodeExpires: string | null) =>
-      `Signed in with the QR code; stays signed in until you revoke access or they sign out. First sign-in: ${first}.${
+      `Signed in; stays signed in until you revoke access or they sign out. First sign-in: ${first}.${
         newCodeExpires ? ` A new QR code is waiting (expires ${newCodeExpires}) for a new phone or signing in again.` : ''
       }`,
     revokedDetail: (at: string) => `Access was revoked on ${at}: the client was signed out everywhere. Create a new QR code so they can sign in again.`,
@@ -107,6 +108,10 @@ const en: Shape<typeof tr> = {
     name: 'Full name',
     namePlaceholder: 'E.g. Jane Smith',
     nameHint: 'The client is greeted by this name on their own screen.',
+    signInEmail: 'Sign-in email',
+    signInEmailPlaceholder: 'name@gmail.com',
+    signInEmailHint:
+      'Optional. The client signs in to the Apple apps with the Google or Apple account that has this address, no QR code needed. Changing or removing it signs them out everywhere.',
     status: 'Status',
     statusHint: "An archived client can't sign in; their data stays in place. Archiving signs them out: when reactivated, they sign in with a new QR code.",
     experience: 'Training history',
@@ -147,9 +152,9 @@ const en: Shape<typeof tr> = {
     revokeTrigger: 'Revoke access',
     revokeTitle: (name: string) => `Revoke access for ${name}?`,
     revokeBody:
-      "Signs the client out everywhere: their open sessions end right away, and neither their home screen app nor an unused QR code works anymore. Their data stays; create a new QR code so they can sign in again. Don't do this if they only got a new phone: a new QR code on the invite screen is enough.",
+      "Signs the client out everywhere: their open sessions end right away, and neither their home screen app nor an unused QR code works anymore. Their registered sign-in email is removed too. Their data stays; create a new QR code or enter the sign-in email again so they can sign in. Don't do this if they only got a new phone: a new QR code on the invite screen is enough.",
     cancel: 'Cancel',
-    revoked: 'Access revoked. Create a new QR code so they can sign in again.',
+    revoked: 'Access revoked. Create a new QR code or enter the sign-in email again so they can sign in.',
     delete: 'Delete',
     deleteTitle: (label: string) => `Permanently delete ${label}?`,
     deleteFallbackLabel: 'this client',

@@ -17,6 +17,7 @@ const tr = {
   heartOrder: 'Toparlanma sınırı uyarı sınırından düşük olmalı.',
   pickStatus: 'Durumu seç.',
   pickHealthPart: 'Modül açıksa en az bir parça seç.',
+  email: 'Geçerli bir e-posta adresi yaz.',
 };
 
 export default tr;

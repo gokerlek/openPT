@@ -5,14 +5,15 @@ import { commonMessages } from '@/i18n/messages/common';
 import { ptClientsMessages } from '@/i18n/messages/pt-clients';
 import { langConfig } from '@/i18n/valibot';
 import * as v from 'valibot';
-import { createClient, updateClient } from '@/lib/clients';
+import { createClient, SignInEmailTaken, updateClient } from '@/lib/clients';
 import { GithubError } from '@/lib/github/client';
 import { clientSaveSchema } from '@/lib/schemas/client';
 import { readPtSession } from '@/lib/session';
 
 /**
  * Yeni danışan ya da (kimlikle) güncelleme. Yeni danışanda sunucu `client-<id>` özel
- * repo'sunu açar, kaydı oraya yazar; uygulama repo'suna yalnız kimlik ve durum girer.
+ * repo'sunu açar, kaydı oraya yazar; uygulama repo'suna yalnız kimlik, durum ve giriş
+ * e-postasının anahtarlı özeti girer. E-posta başka danışandaysa 409 ve alan hatası.
  * Program burada kurulmaz: danışanın sayfasından oluşturulur (danışanın bir özelliği değil).
  */
 export async function POST(request: Request) {
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ id: await createClient(input) });
   } catch (error) {
+    if (error instanceof SignInEmailTaken) {
+      return NextResponse.json({ error: t.checkInfo, fields: { signInEmail: error.localized(locale) } }, { status: 409 });
+    }
     const failure = error instanceof GithubError ? error : null;
     return NextResponse.json({ error: messageOf(failure, locale) ?? t.saveFailed }, { status: failure?.status ?? 502 });
   }

@@ -50,7 +50,8 @@ export default async function EditClientPage({ params }: { params: Promise<{ id:
         description={t.form.editDescription}
         actions={<ClientActions id={id} name={client.name} />}
       />
-      <ClientForm editing={client} />
+      {/* Erişim kapatılınca giriş e-postası silinir: form eski adresi yeniden kaydetmesin diye baştan kurulur. */}
+      <ClientForm key={client.signIn?.email ?? ''} editing={client} />
     </div>
   );
 }

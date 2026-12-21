@@ -9,8 +9,8 @@ import { HEART_RATE_MAX, HEART_RATE_MIN } from '../heart-rate.ts';
  * Danışan şeması — sunucu ve istemci ortak (SPEC §3, §4).
  *
  * Danışanın her şeyi kendi özel repo'sunda (`client-<id>`): `client.json` bu kayıttır,
- * `invite.json` davet kodunun özeti. Uygulama repo'sundaki `data/clients.json` yalnız
- * kimlik ve durum tutar — isim, not hiçbir koşulda oraya yazılmaz.
+ * `invite.json` davet kodunun özeti. Uygulama repo'sundaki `data/clients.json` yalnız kimlik,
+ * durum ve giriş hesabının anahtarlı özetini tutar — isim, e-posta, not hiçbir koşulda oraya yazılmaz.
  */
 
 /** Danışan kimliği: `c_` + 6-24 küçük harf/rakam. Repo adına doğrudan girdiği için dar tutulur. */
@@ -18,6 +18,7 @@ export const CLIENT_ID_PATTERN = /^c_[a-z0-9]{6,24}$/;
 
 export const CLIENT_NAME_MAX = 60;
 export const CLIENT_NOTE_MAX = 500;
+const SIGN_IN_EMAIL_MAX = 200;
 
 export const CLIENT_STATUSES = ['active', 'paused', 'archived'] as const;
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];
@@ -96,6 +97,31 @@ const noteSchema = v.pipe(
   v.trim(),
   v.maxLength(CLIENT_NOTE_MAX, msg((l) => clientValidationMessages(l).maxChars(CLIENT_NOTE_MAX))),
 );
+const emailSchema = v.pipe(v.string(), v.trim(), v.maxLength(SIGN_IN_EMAIL_MAX), v.email());
+
+/**
+ * Giriş e-postasının tek yazımı (PT'nin yazdığı ve sağlayıcının doğruladığı aynı işlevden geçer); e-posta değilse null.
+ * Biçim küçük harfe çevrilmeden ÖNCE denetlenir: ı, İ ya da benzer harfli bir adres başkasının adresine dönüşemez.
+ * Küçük harf dilden bağımsızdır ("I" → "i").
+ */
+export function normalizeSignInEmail(text: string): string | null {
+  const parsed = v.safeParse(emailSchema, text);
+  return parsed.success ? parsed.output.toLowerCase() : null;
+}
+
+/** Formdaki giriş e-postası: boş → kayıt silinir; hiç gelmezse (eski istemci) kayıttaki kalır. */
+const signInEmailSchema = v.optional(
+  v.pipe(
+    v.string(),
+    v.trim(),
+    v.check((text) => text === '' || normalizeSignInEmail(text) !== null, msg((l) => clientValidationMessages(l).email)),
+    v.transform((text) => normalizeSignInEmail(text) ?? ''),
+  ),
+);
+const subjectSchema = v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(255)));
+/** Ortak listedeki anahtarlı özet (HMAC-SHA256, base64url). */
+const signInDigestSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/));
+
 const healthFieldsSchema = v.pipe(
   v.array(v.picklist(HEALTH_FIELDS)),
   v.maxLength(HEALTH_FIELDS.length),
@@ -172,6 +198,11 @@ export const clientSchema = v.object({
     passwordSetAt: v.optional(timestamp),
     loginLockedAt: v.optional(timestamp),
   }),
+  /**
+   * Uygulamadan giriş (SPEC §5): PT'nin kaydettiği e-posta ve ilk girişte bağlanan hesap kimlikleri (`sub`). Yoksa
+   * danışan yalnız kare kodla girer.
+   */
+  signIn: v.optional(v.object({ email: v.pipe(v.string(), v.maxLength(SIGN_IN_EMAIL_MAX)), google: subjectSchema, apple: subjectSchema })),
   /** Faz 7: bağlantı verilen diğer danışanlar (yalnız kimlik). */
   visibleTo: v.array(clientIdSchema),
   /**
@@ -182,8 +213,16 @@ export const clientSchema = v.object({
 });
 export type Client = v.InferOutput<typeof clientSchema>;
 
-/** Uygulama repo'sundaki `data/clients.json`: yalnız kimlik ve durum. */
-export const clientIndexSchema = v.array(v.object({ id: clientIdSchema, status: v.picklist(CLIENT_STATUSES) }));
+/** Uygulama repo'sundaki `data/clients.json`: kimlik, durum ve giriş hesabının anahtarlı özetleri (`client-sign-in.ts`). */
+export const clientIndexSchema = v.array(
+  v.object({
+    id: clientIdSchema,
+    status: v.picklist(CLIENT_STATUSES),
+    signIn: v.optional(
+      v.object({ email: signInDigestSchema, google: v.optional(signInDigestSchema), apple: v.optional(signInDigestSchema) }),
+    ),
+  }),
+);
 export type ClientIndexEntry = v.InferOutput<typeof clientIndexSchema>[number];
 
 /** `invite.json`: kodun kendisi hiçbir yerde saklanmaz, yalnız anahtarlı özeti. */
@@ -228,6 +267,7 @@ export const clientFormSchema = v.pipe(
   v.object({
     name: nameSchema,
     note: noteSchema,
+    signInEmail: signInEmailSchema,
     status: v.picklist(CLIENT_STATUSES, msg((l) => clientValidationMessages(l).pickStatus)),
     aiEnabled: v.optional(v.boolean()),
     healthEnabled: v.boolean(),
@@ -260,6 +300,7 @@ export const clientSaveSchema = v.pipe(
     id: v.optional(clientIdSchema),
     name: nameSchema,
     note: noteSchema,
+    signInEmail: signInEmailSchema,
     status: v.picklist(CLIENT_STATUSES, msg((l) => clientValidationMessages(l).pickStatus)),
     aiEnabled: v.optional(v.boolean()),
     healthEnabled: v.boolean(),

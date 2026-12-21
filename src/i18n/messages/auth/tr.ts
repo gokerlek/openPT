@@ -23,6 +23,12 @@ const tr = {
     /** Oturum yokken oturum gerektiren giriş ucu (`/api/giris/baglanti`). */
     signedOut: 'Bu telefonda oturumun açık değil.',
     codeLength: (length: number) => `Kod ${length} haneli olmalı.`,
+    /** Apple uygulamalarından giriş (`lib/app-routes.ts`). */
+    app: {
+      accountNotFound: 'Hesap bulunamadı. Antrenöründen bu e-postayı kaydetmesini iste.',
+      tokenInvalid: 'Hesabın doğrulanamadı. Yeniden giriş yap.',
+      providerOff: 'Bu giriş yöntemi bu sunucuda kapalı.',
+    },
     /** Kare kodla giriş reddedilince (nedene göre); `none` bilinmeyen kimlik ve davetsiz danışan için de. */
     join: {
       invalid: 'Kod yanlış. Antrenörünün verdiği kodu kontrol et.',

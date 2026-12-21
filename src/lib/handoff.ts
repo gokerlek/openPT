@@ -46,6 +46,9 @@ const HANDOFF_TOKEN_MAX_LENGTH = 512;
 /** İmzası, amacı, süresi ve kimliği doğrulanmış anahtarın içi (`readHandoffToken`); nonce yerine özeti. */
 export type Handoff = { clientId: string; accessVersion: number; digest: string; issuedAt: string; expiresAt: string };
 
+/** Listeye yazılan kullanım: aktarım anahtarı ya da (`idToken`) uygulamadan girişin kimlik belirteci. */
+export type Spendable = Handoff & { idToken?: true };
+
 /**
  * Bu tarayıcıya manifest anahtarı gerekir mi: kullanıcı aracısında `AppleWebKit` ve `iPhone|iPad|iPod|Macintosh` var,
  * `Android`, `Chrome/` ve `Edg/` yok. iPadOS Safari masaüstü (Macintosh) aracısı gönderir, Mac Safari "Dock'a Ekle"
@@ -73,6 +76,8 @@ export const handoffLogSchema = v.object({
       expiresAt: v.pipe(v.string(), v.isoTimestamp()),
       /** Anahtarın kuşağı: kayıttakinden eskiyse budanır ("Erişimi kapat"). */
       accessVersion: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      /** Kimlik belirteci kuşak taşımaz: kuşak artsa da son kullanmasına kadar listede kalır, yoksa yeniden açardı. */
+      idToken: v.optional(v.literal(true)),
     }),
   ),
 });
@@ -110,14 +115,14 @@ export function signOutHandoffs(log: HandoffLog, at: Date): HandoffLog {
  */
 export function spendHandoff(
   log: HandoffLog,
-  handoff: Handoff,
+  handoff: Spendable,
   currentVersion: number,
   now: Date,
 ): { ok: true; log: HandoffLog } | { ok: false; reason: 'used' | 'signedOut' | 'full' } {
   const rejected = handoffRejection(log, handoff);
   if (rejected) return { ok: false, reason: rejected };
-  const live = log.used.filter((entry) => Date.parse(entry.expiresAt) > now.getTime() && entry.accessVersion >= currentVersion);
+  const live = log.used.filter((entry) => Date.parse(entry.expiresAt) > now.getTime() && (entry.idToken || entry.accessVersion >= currentVersion));
   if (live.length >= HANDOFF_MAX_USED) return { ok: false, reason: 'full' };
-  const entry = { digest: handoff.digest, expiresAt: handoff.expiresAt, accessVersion: handoff.accessVersion };
+  const entry = { digest: handoff.digest, expiresAt: handoff.expiresAt, accessVersion: handoff.accessVersion, ...(handoff.idToken ? { idToken: handoff.idToken } : {}) };
   return { ok: true, log: { ...(log.notBefore ? { notBefore: log.notBefore } : {}), used: [...live, entry] } };
 }

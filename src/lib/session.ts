@@ -140,6 +140,11 @@ export async function readHandoffToken(token: string, clientId: string): Promise
   return core.readHandoffToken({ env: authEnv(), now: () => new Date() }, token, clientId);
 }
 
+/** Kayan danışan oturumunu proxy'deki kuralla yeniler: `/api/app/oturum` için (uygulama sayfa gezinmesi yapmaz). */
+export async function refreshClientSession(): Promise<boolean> {
+  return core.refreshClientSession(await requestStore());
+}
+
 /** Yalnız o rolün oturumunu kapatır. */
 export async function endSession(role: Session['role']): Promise<void> {
   await core.endSession(await requestStore(), role);

@@ -2,9 +2,11 @@ import * as v from 'valibot';
 import type { Locale } from '../i18n/locale.ts';
 import { ptClientsMessages } from '../i18n/messages/pt-clients/index.ts';
 import { checkInvite, newInvite, type InviteCheck } from './client-access.ts';
+import { bindSignIn, emailTaken, findSignIn, indexWithSignIn, signInRow } from './client-sign-in.ts';
 import { clientSessionValid, indexWithStatus, INVITE_MAX_ATTEMPTS, inviteStatus, nextHealthModule, revokedInvite } from './client-status.ts';
 import { describeError, GithubError } from './github/errors.ts';
-import { handoffRejection, parseHandoffLog, signOutHandoffs, spendHandoff, type Handoff, type HandoffLog } from './handoff.ts';
+import { handoffRejection, parseHandoffLog, signOutHandoffs, spendHandoff, type Handoff, type HandoffLog, type Spendable } from './handoff.ts';
+import type { Identity } from './id-token.ts';
 import {
   clientIndexSchema,
   HEALTH_CONSENT_VERSION,
@@ -32,7 +34,7 @@ export const CLIENT_INDEX_PATH = 'data/clients.json';
 export type StoredFile = { content: unknown; sha: string };
 
 export type ClientStore = {
-  /** `AUTH_SECRET`: davet kodunun özetinin anahtarı. */
+  /** `AUTH_SECRET`: davet kodunun ve ortak listedeki giriş hesabının özetinin anahtarı. */
   secret: string;
   now(): Date;
   /** Danışan kaydı ve `sha`: yoksa null; okunamazsa ya da bozuksa fırlatır. */
@@ -98,6 +100,45 @@ export async function updateIndex(
   }
 }
 
+/** Giriş e-postası başka bir danışanda kayıtlı (409); uç bunu formdaki alana yazar. */
+export class SignInEmailTaken extends GithubError {
+  constructor() {
+    super((l) => ptClientsMessages(l).errors.signInEmailTaken, 409);
+  }
+}
+
+/** Kaydın giriş özetlerini listeye yazar (ya da kaldırır). Teklik listenin `sha` kilidiyle: aynı anda iki danışandan biri alır. */
+async function syncSignIn(store: ClientStore, client: Client, message: string): Promise<void> {
+  const row = signInRow(store.secret, client);
+  await updateIndex(
+    store,
+    (items) => {
+      if (emailTaken(items, client.id, row)) throw new SignInEmailTaken();
+      return indexWithSignIn(items, client.id, row);
+    },
+    message,
+  );
+}
+
+/** Yeni danışanın satırı: kimlik, durum ve (e-postası varsa) özeti. */
+export async function putInIndex(store: ClientStore, client: Client): Promise<void> {
+  const signIn = signInRow(store.secret, client);
+  await updateIndex(
+    store,
+    (items) => {
+      if (emailTaken(items, client.id, signIn)) throw new SignInEmailTaken();
+      return [...items.filter((item) => item.id !== client.id), { id: client.id, status: client.status, ...(signIn ? { signIn } : {}) }];
+    },
+    'Danışan eklendi',
+  );
+}
+
+/** Yeni danışanın repo'su açılmadan önceki ön denetim; asıl kilit `putInIndex`'te. */
+export async function assertSignInEmailFree(store: ClientStore, email: string): Promise<void> {
+  const { items } = await readIndex(store);
+  if (emailTaken(items, null, signInRow(store.secret, { status: 'active', signIn: { email } }))) throw new SignInEmailTaken();
+}
+
 /** Davet dosyası. Bozuk davet açılmaz ama listeyi de düşürmez: PT yenisini üretir. */
 export function parseInvite(stored: StoredFile | null): { invite: Invite; sha: string } | null {
   if (!stored) return null;
@@ -116,17 +157,23 @@ export function parseInvite(stored: StoredFile | null): { invite: Invite; sha: s
  * Arşivlemek erişimi kapatır (SPEC §5; `revokeAccess`'teki sırayla): önce bekleyen davet silinir, sonra kayıtla
  * birlikte kuşak artar ve kapatma anı yazılır. Açık oturumlar ve bekleyen aktarım anahtarları düşer; yeniden aktif
  * olan danışan yeni kare kodla girer (eski bir telefon ya da tablet arşivden dönünce kendiliğinden açılmaz).
+ *
+ * Kayıtlı giriş e-postasını değiştirmek ya da silmek de erişimi aynı sırayla kapatır ve bağlı hesapları koparır; ilk kez
+ * yazmak kapatmaz. Özet listeye kayıttan ÖNCE yazılır: çakışırsa (`SignInEmailTaken`) hiçbir şey değişmemiştir; kayıt
+ * yazılamazsa eski ve yeni hesap giremez, PT'nin yeniden kaydetmesi tamamlar.
  */
 export async function updateClient(store: ClientStore, id: string, input: ClientInput): Promise<void> {
   const stored = await store.readClient(id);
   if (!stored) throw new GithubError((l) => ptClientsMessages(l).errors.notFound, 404);
   const { client, sha } = stored;
   const archiving = input.status === 'archived' && client.status !== 'archived';
-  if (archiving) await deletePendingInvite(store, id);
-  const { note: _note, training: _training, heartRate: _heartRate, ...rest } = client;
+  const email = input.signInEmail === undefined ? client.signIn?.email : input.signInEmail || undefined;
+  const closing = archiving || Boolean(client.signIn && client.signIn.email !== email);
+  const { signIn: _signIn, note: _note, training: _training, heartRate: _heartRate, ...rest } = client;
   const next: Client = {
     ...rest,
-    ...(archiving ? { access: closedAccess(client.access, store.now()) } : {}),
+    ...(closing ? { access: closedAccess(client.access, store.now()) } : {}),
+    ...(email ? { signIn: client.signIn?.email === email ? client.signIn : { email } } : {}),
     name: input.name,
     ...(input.note ? { note: input.note } : {}),
     // Antrenman geçmişi ve nabız sınırları formda gelmediyse (eski istemci) kayıttaki kalır.
@@ -145,12 +192,24 @@ export async function updateClient(store: ClientStore, id: string, input: Client
       ),
     },
   };
+  if (signInRow(store.secret, next)?.email !== signInRow(store.secret, client)?.email) await syncSignIn(store, next, 'Giriş kaydı değişti');
+  if (closing) await deletePendingInvite(store, id);
   await store.writeClient(next, sha, 'Danışan güncellendi');
-  if (archiving) await dropLegacyAuth(store, id);
+  if (closing) await dropLegacyAuth(store, id);
 
   // Liste, kayıttaki eski duruma göre değil listedeki satıra göre güncellenir: önceki bir denemede
   // kayıt yazılıp liste yazılamadıysa (ör. 403), aynı formu yeniden kaydetmek listeyi de düzeltir.
-  const syncIndex = () => updateIndex(store, (items) => indexWithStatus(items, id, next.status), 'Danışan durumu değişti');
+  // Giriş özetleri de öyle (ör. `AUTH_SECRET` değişti); e-posta bu arada başkasına geçtiyse satıra dokunulmaz.
+  const row = signInRow(store.secret, next);
+  const syncIndex = () =>
+    updateIndex(
+      store,
+      (items) => {
+        const withStatus = indexWithStatus(items, id, next.status);
+        return (emailTaken(items, id, row) ? null : indexWithSignIn(withStatus ?? items, id, row)) ?? withStatus;
+      },
+      'Danışan durumu değişti',
+    );
   if (next.status !== client.status) {
     await syncIndex();
     return;
@@ -247,14 +306,16 @@ export async function redeemInvite(
  * Danışanı her yerden çıkarır: açık bütün oturumlar ve bekleyen aktarım anahtarları düşer (kuşak artar), bekleyen davet
  * iptal olur. Sıra önemli: önce davet silinir, sonra kuşak artar. Davet silinemezse kuşak da artmaz, hata yukarı çıkar
  * ve PT yeniden dener (hiçbir şey değişmemiştir). Ters sırada, arada kalan davet yeni kuşakla oturum açabiliyordu. Eski
- * şifre düzeninin alanları ve `auth.json` düşer. Arşivlemek de aynısını yapar (`updateClient`).
+ * şifre düzeninin alanları ve `auth.json` düşer. Arşivlemek de aynısını yapar (`updateClient`). Kayıtlı giriş e-postası
+ * da silinir (önce listeden): yoksa kayıp telefondaki Google hesabı hemen yeniden girerdi.
  */
 export async function revokeAccess(store: ClientStore, id: string): Promise<void> {
   const stored = await store.readClient(id);
   if (!stored) throw new GithubError((l) => ptClientsMessages(l).errors.notFound, 404);
+  const { signIn, ...client } = stored.client;
+  if (signIn) await syncSignIn(store, client, 'Giriş kaydı silindi');
   await deletePendingInvite(store, id);
-  const { client, sha } = stored;
-  await store.writeClient({ ...client, access: closedAccess(client.access, store.now()) }, sha, 'Danışanın erişimi kapatıldı');
+  await store.writeClient({ ...client, access: closedAccess(client.access, store.now()) }, stored.sha, 'Danışanın erişimi kapatıldı');
   await dropLegacyAuth(store, id);
 }
 
@@ -323,6 +384,17 @@ export async function consumeHandoff(store: ClientStore, handoff: Handoff): Prom
   const record = await store.readClient(id);
   if (!record || !clientSessionValid(record.client, handoff.accessVersion)) return { ok: false, reason: 'closed' };
 
+  const spent = await spend(store, handoff, record.client.access.version);
+  return spent.ok ? { ok: true, client: record.client } : spent;
+}
+
+/** Tek kullanımı `handoff.json`'a taze okumanın `sha` kilidiyle yazar; çakışırsa bir kez daha dener. */
+async function spend(
+  store: ClientStore,
+  handoff: Spendable,
+  currentVersion: number,
+): Promise<{ ok: true } | { ok: false; reason: 'used' | 'signedOut' | 'full' | 'unreadable' }> {
+  const id = handoff.clientId;
   for (let attempt = 0; ; attempt += 1) {
     const stored = await store.readHandoff(id);
     const parsed = parseHandoffLog(stored);
@@ -330,11 +402,80 @@ export async function consumeHandoff(store: ClientStore, handoff: Handoff): Prom
       store.log(`[aktarim] ${id}: handoff.json beklenen biçimde değil; anahtar kullanılmadı`);
       return { ok: false, reason: 'unreadable' };
     }
-    const next = spendHandoff(parsed.log, handoff, record.client.access.version, store.now());
+    const next = spendHandoff(parsed.log, handoff, currentVersion, store.now());
     if (!next.ok) return next;
     try {
       await store.writeHandoff(id, next.log, parsed.sha, 'Aktarım anahtarı kullanıldı');
-      return { ok: true, client: record.client };
+      return { ok: true };
+    } catch (error) {
+      if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
+      throw error;
+    }
+  }
+}
+
+/* --- uygulamadan giriş (Google, Apple) --- */
+
+export type SignInResult =
+  | { ok: true; client: Client }
+  /**
+   * - `unregistered`: e-posta kayıtlı değil, danışan arşivde, erişimi kapalı ya da başka hesaba bağlı
+   * - `used`: belirteç daha önce kullanıldı ya da danışanın son çıkışından önce üretildi
+   * - `unavailable`: tek kullanım listesi dolu ya da bozuk (sebep günlükte)
+   */
+  | { ok: false; reason: 'unregistered' | 'used' | 'unavailable' };
+
+/**
+ * Doğrulanmış kimlikle giriş (SPEC §5). Danışan `items`'ta (önbellekli liste) özetle bulunur; kayıtsız hesap ve
+ * kullanılmış belirteç danışan repo'suna gitmeden reddedilir. Karar taze kayıtla verilir. İlk girişte hesap kayda `sha`
+ * kilidiyle bağlanır: aynı e-postayla aynı anda gelen iki hesaptan ikincisi taze okumada bağı görür ve reddedilir. Sonra
+ * belirteç, aktarım anahtarı gibi tek kullanımlık sayılır. GitHub'a ulaşılamazsa hata fırlar.
+ */
+export async function signInClient(store: ClientStore, items: ClientIndexEntry[], identity: Identity): Promise<SignInResult> {
+  const row = findSignIn(store.secret, items, identity);
+  if (!row) return { ok: false, reason: 'unregistered' };
+  const { id } = row;
+  const cached = parseHandoffLog(await store.readHandoffCached(id));
+  if (cached && handoffRejection(cached.log, identity)) return { ok: false, reason: 'used' };
+
+  const client = await bindAccount(store, id, identity);
+  if (!client) return { ok: false, reason: 'unregistered' };
+
+  const { version } = client.access;
+  const { digest, issuedAt, expiresAt } = identity;
+  const spent = await spend(store, { clientId: id, accessVersion: version, digest, issuedAt, expiresAt, idToken: true }, version);
+  if (!spent.ok) {
+    if (spent.reason === 'used' || spent.reason === 'signedOut') return { ok: false, reason: 'used' };
+    store.log(`[uygulama-giris] ${id}: belirteç kullanılamadı (${spent.reason})`);
+    return { ok: false, reason: 'unavailable' };
+  }
+
+  if (!row.signIn?.[identity.provider]) {
+    try {
+      // Yalnız satır hâlâ bu e-postanınsa: arada erişim kapandıysa özet geri gelmez.
+      const bound = signInRow(store.secret, client);
+      await updateIndex(
+        store,
+        (current) => (current.some((item) => item.id === id && item.signIn?.email === bound?.email) ? indexWithSignIn(current, id, bound) : null),
+        'Giriş hesabı bağlandı',
+      );
+    } catch (error) {
+      // Giriş geçerli: hesap e-postayla da bulunur; sonraki giriş ya da kayıt onarır.
+      store.log(`[uygulama-giris] ${id}: bağ listeye yazılamadı: ${describeError(error)}`);
+    }
+  }
+  return { ok: true, client };
+}
+
+/** Hesabı kayda bağlar (`bindSignIn`); giremezse null. Kayıt arada değişirse taze okuyup bir kez daha karar verir. */
+async function bindAccount(store: ClientStore, id: string, identity: Identity): Promise<Client | null> {
+  for (let attempt = 0; ; attempt += 1) {
+    const stored = await store.readClient(id);
+    const next = stored && bindSignIn(stored.client, identity, store.now());
+    if (!next || next === stored.client) return next;
+    try {
+      await store.writeClient(next, stored.sha, 'Danışan uygulamadan giriş yaptı');
+      return next;
     } catch (error) {
       if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
       throw error;

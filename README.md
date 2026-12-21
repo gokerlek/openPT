@@ -152,12 +152,14 @@ Canlı site için ayrı bir OAuth App kullan. Homepage URL canlı siten; callbac
 | `PT_EMAIL` | Yedek e-posta girişini kullanacak antrenör adresi. | E-posta girişi için |
 | `RESEND_API_KEY` | Resend hesabından alınan API anahtarı. | İsteğe bağlı |
 | `RESEND_FROM` | Resend'de doğrulanmış alan adından gönderici; ör. `openPT <giris@alanadin.com>`. | Özel e-posta göndericisi için |
+| `GOOGLE_SIGN_IN_CLIENT_IDS` | Apple uygulamalarından Google ile giriş: Google Cloud Console'daki iOS istemci kimlikleri, virgülle. Boşsa kapalı. | İsteğe bağlı |
+| `APPLE_SIGN_IN_CLIENT_IDS` | Apple ile giriş: uygulamanın Bundle ID'si, birden çoksa virgülle. Boşsa kapalı. | İsteğe bağlı |
 
 ```bash
 openssl rand -base64 32
 ```
 
-Çıktıyı `AUTH_SECRET` yap. Bu sırrı değiştirirsen mevcut oturumlar geçersiz olur. Değişkenlere `NEXT_PUBLIC_` öneki ekleme; bunlar sunucu ayarlarıdır. `.env.local` Git'e gönderilmez.
+Çıktıyı `AUTH_SECRET` yap. Bu sırrı değiştirirsen mevcut oturumlar geçersiz olur. Giriş e-postası kayıtlı danışanlar da, düzenleme sayfasında yeniden kaydedilene kadar uygulamadan giriş yapamaz. Değişkenlere `NEXT_PUBLIC_` öneki ekleme; bunlar sunucu ayarlarıdır. `.env.local` Git'e gönderilmez.
 
 ### İsteğe bağlı e-posta girişi
 

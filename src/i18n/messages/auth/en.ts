@@ -16,6 +16,11 @@ const en: Shape<typeof tr> = {
     switchConfirm: "You're signed in as someone else on this phone. If you continue, that session ends and you sign in with this invite.",
     signedOut: "You're not signed in on this phone.",
     codeLength: (length: number) => `The code must be ${length} digits.`,
+    app: {
+      accountNotFound: 'Account not found. Ask your trainer to register this email.',
+      tokenInvalid: "Your account couldn't be verified. Sign in again.",
+      providerOff: 'This sign-in method is off on this server.',
+    },
     join: {
       invalid: "That code is wrong. Check the code your trainer gave you.",
       locked: 'Too many wrong attempts. Ask your trainer for a new QR code.',

@@ -16,6 +16,7 @@ const en: Shape<typeof tr> = {
   heartOrder: 'The recovery limit must be lower than the alert limit.',
   pickStatus: 'Choose a status.',
   pickHealthPart: 'Choose at least one part when the module is on.',
+  email: 'Enter a valid email address.',
 };
 
 export default en;

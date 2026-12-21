@@ -18,6 +18,7 @@ const tr = {
     archivedInvite: 'Arşivdeki danışana davet üretilemez.',
     healthOff: 'Sağlık modülü kapalı.',
     consentChanged: 'Antrenörün sorulan bilgileri değiştirdi. Sayfayı yenileyip yeniden bak.',
+    signInEmailTaken: 'Bu e-posta başka bir danışanda kayıtlı.',
     saveFailed: 'Danışan kaydedilemedi.',
     deleteFailed: 'Danışan silinemedi.',
     inviteFailed: 'Davet üretilemedi.',
@@ -67,7 +68,7 @@ const tr = {
     locked: 'Davet kilitlendi',
     /** `newCodeExpires`: yeni telefon için üretilmiş, henüz kullanılmamış kodun son kullanması. */
     joinedDetail: (first: string, newCodeExpires: string | null) =>
-      `Kare kodla girdi; sen erişimini kapatana ya da kendisi çıkış yapana kadar girişli kalır. İlk giriş: ${first}.${
+      `Giriş yaptı; sen erişimini kapatana ya da kendisi çıkış yapana kadar girişli kalır. İlk giriş: ${first}.${
         newCodeExpires ? ` Yeni kare kod bekliyor (son kullanma ${newCodeExpires}): yeni telefon ya da tekrar giriş için.` : ''
       }`,
     revokedDetail: (at: string) => `Erişim ${at} tarihinde kapatıldı: danışan her yerden çıktı. Yeniden girmesi için yeni kare kod üret.`,
@@ -119,6 +120,10 @@ const tr = {
     name: 'Ad soyad',
     namePlaceholder: 'Ör. Ayşe Demir',
     nameHint: 'Danışan kendi ekranında bu adla karşılanır.',
+    signInEmail: 'Giriş e-postası',
+    signInEmailPlaceholder: 'ornek@gmail.com',
+    signInEmailHint:
+      'İsteğe bağlı. Danışan Apple uygulamalarına bu adresli Google ya da Apple hesabıyla, kare kod olmadan girer. Adresi değiştirmek ya da silmek onu her yerden çıkarır.',
     status: 'Durum',
     statusHint: 'Arşivdeki danışan giriş yapamaz, verisi yerinde kalır. Arşivlemek oturumlarını kapatır: yeniden aktif olunca yeni kare kodla girer.',
     experience: 'Antrenman geçmişi',
@@ -160,9 +165,9 @@ const tr = {
     revokeTrigger: 'Erişimi kapat',
     revokeTitle: (name: string) => `${name} için erişim kapatılsın mı?`,
     revokeBody:
-      'Danışan her yerden çıkar: açık oturumları hemen düşer; ana ekrandaki uygulaması da kullanılmamış kare kod da artık açmaz. Verisi yerinde kalır; yeniden girmesi için yeni kare kod üretirsin. Yalnız telefonunu değiştirdiyse bunu yapma: davet ekranında yeni kare kod yeter.',
+      'Danışan her yerden çıkar: açık oturumları hemen düşer; ana ekrandaki uygulaması da kullanılmamış kare kod da artık açmaz. Kayıtlı giriş e-postası da silinir. Verisi yerinde kalır; yeniden girmesi için yeni kare kod üretir ya da giriş e-postasını yeniden yazarsın. Yalnız telefonunu değiştirdiyse bunu yapma: davet ekranında yeni kare kod yeter.',
     cancel: 'Vazgeç',
-    revoked: 'Erişim kapatıldı. Yeniden girmesi için yeni kare kod üret.',
+    revoked: 'Erişim kapatıldı. Yeniden girmesi için yeni kare kod üret ya da giriş e-postasını yeniden yaz.',
     delete: 'Sil',
     deleteTitle: (label: string) => `${label} kalıcı olarak silinsin mi?`,
     deleteFallbackLabel: 'Bu danışan',

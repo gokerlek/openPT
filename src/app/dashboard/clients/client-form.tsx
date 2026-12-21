@@ -77,6 +77,7 @@ export function ClientForm({ editing }: { editing: Client | null }) {
     initialInput: {
       name: editing?.name ?? '',
       note: editing?.note ?? '',
+      signInEmail: editing?.signIn?.email ?? '',
       status: editing?.status ?? 'active',
       aiEnabled: editing?.modules.ai?.enabled ?? false,
       healthEnabled: editing?.modules.health.enabled ?? false,
@@ -131,6 +132,29 @@ export function ClientForm({ editing }: { editing: Client | null }) {
                     onChange={(event) => setInput(form, { path: ['name'], input: event.currentTarget.value })}
                   />
                   <FieldDescription>{t.nameHint}</FieldDescription>
+                  <FieldError>{field.errors?.[0]}</FieldError>
+                </Field>
+              )}
+            </FormField>
+
+            <FormField of={form} path={['signInEmail']}>
+              {(field) => (
+                <Field data-invalid={Boolean(field.errors) || undefined}>
+                  <FieldLabel htmlFor="sign-in-email">{t.signInEmail}</FieldLabel>
+                  <Input
+                    {...field.props}
+                    id="sign-in-email"
+                    type="text"
+                    inputMode="email"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={field.input ?? ''}
+                    placeholder={t.signInEmailPlaceholder}
+                    aria-invalid={Boolean(field.errors) || undefined}
+                    onChange={(event) => setInput(form, { path: ['signInEmail'], input: event.currentTarget.value })}
+                  />
+                  <FieldDescription>{t.signInEmailHint}</FieldDescription>
                   <FieldError>{field.errors?.[0]}</FieldError>
                 </Field>
               )}

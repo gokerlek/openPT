@@ -2,6 +2,7 @@ import 'server-only';
 import { LocalizedError } from '../i18n/errors';
 import { installMessages } from '../i18n/messages/install';
 import { githubAccessFrom, type GithubAccess } from './github/access';
+import { parseAudiences, type Audiences } from './id-token';
 
 /**
  * Sunucu ortam değişkenleri — TEK okuma noktası.
@@ -96,6 +97,11 @@ export function serverEnv(): ServerEnv {
  */
 export function emailLoginEnabled(): boolean {
   return Boolean(optional('RESEND_API_KEY'));
+}
+
+/** Apple uygulamalarından girişte kabul edilen istemci kimlikleri (SPEC §5); boş olan sağlayıcı kapalıdır. */
+export function signInAudiences(): Audiences {
+  return { google: parseAudiences(optional('GOOGLE_SIGN_IN_CLIENT_IDS')), apple: parseAudiences(optional('APPLE_SIGN_IN_CLIENT_IDS')) };
 }
 
 /** Danışan repolarının adı hep bu önekle başlar (koruma kuralı, SPEC §9.2). */

@@ -12,6 +12,7 @@ import { CLIENT_INDEX_PATH, type ClientStore } from './clients-core';
 import { serverEnv } from './env';
 import { appRepo, clientRepoName, GithubError } from './github/client';
 import type { Handoff } from './handoff';
+import type { Identity } from './id-token';
 import { refreshInstallationToken } from './github/app-auth';
 import { sleep, writeToFreshRepo } from './github/errors';
 import { deleteFile, readJson, writeJson } from './github/files';
@@ -30,11 +31,12 @@ import { heartRateOf, trainingOf, type Client, type ClientIndexEntry, type Clien
  * davetin özeti, `handoff.json` kullanılmış aktarım anahtarlarının nonce özeti (`handoff.ts`; yalnız burada,
  * uygulama repo'suna hiç yazılmaz), `program.json` danışana özel program (`src/lib/programs.ts`). Eski
  * kurulumlarda kalan `auth.json` (şifrenin özeti) kullanılmaz; katılımda, kapatmada ve arşivde silinir. Uygulama
- * repo'sundaki `data/clients.json` yalnız kimlik ve durum tutar; liste
+ * repo'sundaki `data/clients.json` yalnız kimlik, durum ve giriş hesabının anahtarlı özetini tutar; liste
  * önce oradan, sonra her danışanın kendi repo'sundan okunur (30 danışan → 30 istek).
  */
 
 export { CLIENT_INDEX_PATH, readClient };
+export { SignInEmailTaken } from './clients-core';
 
 const INVITE_PATH = 'invite.json';
 const HANDOFF_PATH = 'handoff.json';
@@ -158,7 +160,8 @@ export async function listClients(): Promise<ClientSummary[]> {
   const t = ptClientsMessages(locale).errors;
   const { items } = await core.readIndex(store());
   const summaries = await Promise.all(
-    items.map(async (entry): Promise<ClientSummary> => {
+    items.map(async ({ id, status }): Promise<ClientSummary> => {
+      const entry = { id, status };
       try {
         const stored = await readClient(entry.id);
         if (stored) return { ...entry, ok: true, client: stored.client };
@@ -180,6 +183,8 @@ export async function listClients(): Promise<ClientSummary[]> {
  * aynı adımda yazılır. Herhangi biri yazılamazsa repo silinir — ya hepsi ya hiçbiri.
  */
 export async function createClient(input: ClientInput, options: { program?: ProgramState } = {}): Promise<string> {
+  // Çakışan e-posta repo açılmadan reddedilir.
+  if (input.signInEmail) await core.assertSignInEmailFree(store(), input.signInEmail);
   let id = newClientId();
   // 36⁸ uzayında çakışma pratikte olmaz; yine de var olan bir repo'nun üzerine gidilmez.
   if (await clientRepoExists(id)) id = newClientId();
@@ -197,6 +202,7 @@ export async function createClient(input: ClientInput, options: { program?: Prog
     modules: { ...(input.aiEnabled !== undefined ? { ai: { enabled: input.aiEnabled } } : {}), health: nextHealthModule(null, { enabled: input.healthEnabled, fields: input.healthFields }, now) },
     consents: {},
     access: { version: 1 },
+    ...(input.signInEmail ? { signIn: { email: input.signInEmail } } : {}),
     visibleTo: [],
   };
 
@@ -207,8 +213,8 @@ export async function createClient(input: ClientInput, options: { program?: Prog
     if (options.program) {
       await writeProgramFile(id, options.program, { message: commitMessage('create', options.program.log[0]?.changes ?? []) });
     }
-    // Listeye YALNIZ kimlik ve durum girer (SPEC §3).
-    await core.updateIndex(store(), (items) => [...items.filter((item) => item.id !== id), { id, status: 'active' }], 'Danışan eklendi');
+    // Listeye YALNIZ kimlik, durum ve giriş hesabının anahtarlı özeti girer (SPEC §3).
+    await core.putInIndex(store(), client);
   } catch (error) {
     // Yarım kalan kayıt öksüz repo bırakmasın: repo'da henüz yalnız bu kayıt (ve program) var.
     await deleteClientRepo(id).catch(() => undefined);
@@ -247,6 +253,11 @@ export async function revokeAccess(id: string): Promise<void> {
 /** Aktarım anahtarını tek kez kullanır (ana ekran uygulamasının ilk açılışı); bkz. `clients-core.ts`. */
 export async function consumeHandoff(handoff: Handoff): ReturnType<typeof core.consumeHandoff> {
   return core.consumeHandoff(store(), handoff);
+}
+
+/** Doğrulanmış Google / Apple kimliğiyle giriş; bkz. `clients-core.ts`. Kayıtsız hesap önbellekli listeden reddedilir. */
+export async function signInClient(identity: Identity): ReturnType<typeof core.signInClient> {
+  return core.signInClient(store(), await cachedClientIndex(), identity);
 }
 
 /** Danışan çıkış yaptı: bekleyen aktarım anahtarları kapanır; bkz. `clients-core.ts`. GitHub'a ulaşılamazsa fırlatır. */
