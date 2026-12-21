@@ -99,8 +99,8 @@ private func antrenman(writer: String = "w_aaaaaa") throws -> Workout {
     phone.log(stamp: stamp(1))
     watch.focus = "b_000002"
     watch.log(stamp: Stamp(at: stamp(2).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
-    watch.merge(phone.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
+    watch.merge(phone.doc, stamp: stamp(9))
     #expect(phone.cursor.progress.doneSets == 2)
     #expect(phone.doc.entries == watch.doc.entries)
     #expect(phone.doc.writer == "w_aaaaaa")
@@ -111,7 +111,7 @@ private func antrenman(writer: String = "w_aaaaaa") throws -> Workout {
     phone.log(stamp: stamp(1))
     var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
     watch.undoLast(stamp: Stamp(at: stamp(2).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     #expect(phone.cursor.progress.doneSets == 0)
 }
 
@@ -240,7 +240,7 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     phone.log(stamp: stamp(1))
     watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
     #expect(phone.repeatedSet == nil)
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     let second = try #require(phone.repeatedSet)
     #expect(second.by == "w_bbbbbb")
 
@@ -263,7 +263,7 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     var watch = Workout(day: phone.plan, today: "2026-12-22", now: stamp(0).date, writer: "w_bbbbbb")
     watch = Workout(day: watch.plan, doc: { var doc = watch.doc; doc.id = phone.doc.id; return doc }(), writer: "w_bbbbbb")
     watch.log(stamp: Stamp(at: stamp(3).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     let second = try #require(phone.repeatedSet)
     phone.keep(setId: second.id, stamp: stamp(4))
     #expect(phone.repeatedSet == nil)
@@ -275,7 +275,7 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
     phone.log(stamp: stamp(1))
     watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     let second = try #require(phone.repeatedSet)
     phone.setEffort(.good, setId: second.id, stamp: stamp(6))
     #expect(phone.repeatedSet?.id == second.id)
@@ -286,7 +286,7 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     var watch = Workout(day: phone.plan, doc: phone.doc, writer: "w_bbbbbb")
     phone.log(stamp: stamp(1))
     watch.log(stamp: Stamp(at: stamp(5).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     let second = try #require(phone.repeatedSet)
     phone.keep(setId: second.id, stamp: stamp(6))
     let moved = try #require(phone.doc.entries[0].sets.first { $0.id == second.id })
@@ -319,9 +319,38 @@ private func oneri(_ bpm: Int?, seconds: Double, tracker: inout PaceCoach, spm: 
     watch.addRound("b_000001")
     watch.focus = "b_000001"
     watch.log(stamp: Stamp(at: stamp(3).date, by: "w_bbbbbb"))
-    phone.merge(watch.doc)
+    phone.merge(watch.doc, stamp: stamp(9))
     phone.addRound("b_000001")
     #expect(phone.sets("r_000001").filter { $0.extra && $0.logged == nil }.count == 1)
+}
+
+/// Üç setlik hareket: telefon üçüncüyü siler, saat bunu bilmez.
+private func silinenSet() throws -> (phone: Workout, watch: Workout) {
+    var day = try gun()
+    day.rows["r_000001"]?.plan.sets.append(.init(weightKg: 60, target: 6, amrap: false, loadPct: nil, setIndex: 2))
+    day.blocks[0].rows[0].sets.append(SetTarget(min: 6, max: 8))
+    var phone = Workout(day: day, today: "2026-12-22", now: stamp(0).date, writer: "w_aaaaaa")
+    phone.log(stamp: stamp(1))
+    let watch = Workout(day: day, doc: phone.doc, writer: "w_bbbbbb")
+    phone.drop(rowId: "r_000001", setIndex: 2, stamp: stamp(2))
+    return (phone, watch)
+}
+
+@Test func telefondaSilinenSetSaattenGelenKayitlaYarimGorunmez() throws {
+    var (phone, watch) = try silinenSet()
+    watch.log(stamp: Stamp(at: stamp(3).date, by: "w_bbbbbb"))
+    phone.merge(watch.doc, stamp: stamp(9))
+    #expect(phone.doc.entries[0].status == .done)
+    #expect(phone.doc.entries[0].sets.map(\.plannedSetCount) == [2, 2])
+}
+
+@Test func silinenSetSaatteYapildiysaGeriGelir() throws {
+    var (phone, watch) = try silinenSet()
+    for second in 3...4 { watch.log(stamp: Stamp(at: stamp(Double(second)).date, by: "w_bbbbbb")) }
+    phone.merge(watch.doc, stamp: stamp(9))
+    #expect(phone.sets("r_000001").filter { $0.logged != nil }.count == 3)
+    #expect(phone.doc.entries[0].status == .done)
+    #expect(phone.doc.entries[0].sets.map(\.plannedSetCount) == [3, 3, 3])
 }
 
 @Test func bitmisHareketGecilemez() throws {

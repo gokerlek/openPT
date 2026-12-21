@@ -408,9 +408,13 @@ public struct Workout: Codable, Equatable, Sendable {
         let planned = sets(rowId).filter { !$0.extra }
         guard planned.count > 1, planned.contains(where: { $0.setIndex == setIndex && $0.logged == nil }) else { return }
         dropped[rowId, default: []].append(setIndex)
-        // Sunucu ve koç planlanan sayıyı setlerden okur: eski sayı kalsa hareket yarım görünürdü.
-        guard var entry = doc.entry(forRow: rowId) else { return }
-        let count = planned.count - 1
+        syncPlanned(rowId, stamp)
+    }
+
+    /// Kaydı bugünkü set sayısına getirir. Sunucu ve koç planlanan sayıyı setlerden okur: eski sayı kalsa hareket yarım
+    /// görünürdü.
+    private mutating func syncPlanned(_ rowId: String, _ stamp: Stamp) {
+        guard var entry = doc.entry(forRow: rowId), let count = day.rows[rowId]?.plan.sets.count else { return }
         for index in entry.sets.indices where entry.sets[index].type == .working && !entry.sets[index].isExtra && entry.sets[index].plannedSetCount != count {
             entry.sets[index].plannedSetCount = count
             (entry.sets[index].editedAt, entry.sets[index].by) = (stamp.at, stamp.by)
@@ -481,16 +485,23 @@ public struct Workout: Codable, Equatable, Sendable {
     // MARK: Eşitleme
 
     /// Saatten, telefondan ya da sunucudan gelen kopya: iki tarafın setleri de kalır.
-    public mutating func merge(_ other: SessionDoc) {
+    public mutating func merge(_ other: SessionDoc, stamp: Stamp) {
         guard other.id == doc.id else { return }
         doc = .merged([other, doc])
         doc.writer = writer
+        // Burada silinen set öteki cihazda yapıldıysa plana geri gelir; öteki cihaz silmeyi bilmez, sayı burada düzelir.
+        for (rowId, indexes) in dropped {
+            let done = Set(doc.entry(forRow: rowId)?.working.compactMap(\.setIndex) ?? [])
+            let left = indexes.filter { !done.contains($0) }
+            dropped[rowId] = left.isEmpty ? nil : left
+            syncPlanned(rowId, stamp)
+        }
     }
 
     /// Sunucunun yanıtı: antrenman burada hâlâ sürüyor, tarih sunucunun.
-    public mutating func acknowledge(_ server: SessionDoc) {
+    public mutating func acknowledge(_ server: SessionDoc, stamp: Stamp) {
         guard server.id == doc.id else { return }
-        merge(server)
+        merge(server, stamp: stamp)
         (doc.status, doc.finishedAt, doc.date) = (.active, nil, server.date)
     }
 
