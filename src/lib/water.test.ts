@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as v from 'valibot';
-import { emptyWaterFile, mergeWaterTaps, parseWaterFile, WATER_LIMITS, waterMessage, waterOnDay, waterPostSchema } from './water.ts';
+import { emptyWaterFile, mergeWaterTaps, parseWaterFile, WATER_LIMITS, waterMessage, sipsOnDay, waterOnDay, waterPostSchema } from './water.ts';
 
 const TZ = 'Europe/Istanbul';
 const tap = (id: string, at: string, d: 1 | -1 = 1) => ({ id, d, at });
@@ -55,5 +55,41 @@ describe('su: water.json', () => {
     assert.equal(v.safeParse(waterPostSchema, { taps: [tap('wt_aaaaaaaa', '2026-09-26T08:00:00.000Z')] }).success, true);
     assert.equal(waterMessage([{ d: 1 }, { d: 1 }]), 'Su · +2');
     assert.equal(waterMessage([{ d: 1 }, { d: -1 }]), 'Su · +1 · −1');
+  });
+
+  describe('yudum', () => {
+    const sips = (id: string, at: string, d: number) => ({ id, d, at, u: 'sip' as const });
+
+    test('bir bardak 10 yudum; bardak sayısı aşağı yuvarlanır', () => {
+      const taps = [tap('wt_aaaaaaaa', '2026-09-26T08:00:00.000Z'), sips('wt_bbbbbbbb', '2026-09-26T09:00:00.000Z', 9)];
+      assert.equal(sipsOnDay(taps, '2026-09-26', TZ), 19);
+      assert.equal(waterOnDay(taps, '2026-09-26', TZ), 1);
+      assert.equal(waterOnDay([...taps, sips('wt_cccccccc', '2026-09-26T09:01:00.000Z', 1)], '2026-09-26', TZ), 2);
+      assert.equal(sipsOnDay([sips('wt_dddddddd', '2026-09-26T09:00:00.000Z', -3)], '2026-09-26', TZ), 0);
+    });
+
+    test('okurken ve birleştirirken yudum bardağa dönüşmez', () => {
+      const merged = mergeWaterTaps(emptyWaterFile(), [sips('wt_aaaaaaaa', '2026-09-26T09:00:00.000Z', 4), tap('wt_bbbbbbbb', '2026-09-26T10:00:00.000Z')]);
+      const read = parseWaterFile(JSON.parse(JSON.stringify(merged.file)));
+      assert.deepEqual(read, { file: merged.file, dropped: 0 });
+      assert.deepEqual(read.file.taps[0], sips('wt_aaaaaaaa', '2026-09-26T09:00:00.000Z', 4));
+      assert.equal('u' in read.file.taps[1]!, false);
+    });
+
+    test('bir kayıtta en çok 50 yudum; sıfır ve bilinmeyen birim kabul edilmez', () => {
+      const ok = (value: unknown) => v.safeParse(waterPostSchema, { taps: [value] }).success;
+      const at = '2026-09-26T08:00:00.000Z';
+      assert.equal(ok(sips('wt_aaaaaaaa', at, 50)), true);
+      assert.equal(ok(sips('wt_aaaaaaaa', at, -2)), true);
+      assert.equal(ok(sips('wt_aaaaaaaa', at, 51)), false);
+      assert.equal(ok(sips('wt_aaaaaaaa', at, 0)), false);
+      assert.equal(ok(sips('wt_aaaaaaaa', at, 1.5)), false);
+      assert.equal(ok({ id: 'wt_aaaaaaaa', d: 1, at, u: 'litre' }), false);
+    });
+
+    test('kayıt notu yudumu ayrı yazar', () => {
+      assert.equal(waterMessage([{ d: 1 }, { d: 4, u: 'sip' }, { d: -1, u: 'sip' }]), 'Su · +1 · 3 yudum');
+      assert.equal(waterMessage([{ d: 4, u: 'sip' }], 'en'), 'Water · 4 sips');
+    });
   });
 });

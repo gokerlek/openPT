@@ -282,6 +282,7 @@ const tr = {
   water: {
     /** Commit mesajının başı: "Su · +2". */
     commit: 'Su',
+    sips: (n: number) => `${n} yudum`,
     noChange: 'Değişiklik yok.',
   },
   /** Ağrı kısayolunun hazır notu (bildirime yazılır; danışanın dilinde). */

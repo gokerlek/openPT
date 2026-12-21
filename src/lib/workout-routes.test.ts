@@ -96,7 +96,7 @@ describe('GET /api/me/workout', () => {
     assert.equal(data.day?.dayId, DAY_A);
     assert.equal(data.day?.rows.r_aaaaaa?.plan.reason, 'first_time');
     assert.deepEqual(data.week, { done: 0, target: null, days: [], start: '2026-09-21', sessions: [] });
-    assert.deepEqual(data.water, { file: 0, sessions: 0 });
+    assert.deepEqual(data.water, { file: 0, sips: 0, sessions: 0 });
     assert.equal(data.active, null);
     assert.deepEqual(data.program?.days.map((day) => day.id), [DAY_A, DAY_B]);
     assert.equal(data.program?.nextDayId, DAY_A);
@@ -190,7 +190,7 @@ describe('GET /api/me/workout', () => {
         { date: '2026-09-26', dayName: 'Gün A' },
       ],
     });
-    assert.deepEqual(data.water, { file: 1, sessions: 2 });
+    assert.deepEqual(data.water, { file: 1, sips: 10, sessions: 2 });
   });
 
   test('öneri katmanı: aşama ve gerekçe satırda; danışanın antrenman geçmişi taban (§5.2, açık soru 4)', async () => {

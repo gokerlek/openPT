@@ -260,6 +260,7 @@ const en: Shape<typeof tr> = {
   },
   water: {
     commit: 'Water',
+    sips: (n) => `${n} ${plural('en', n, { one: 'sip', other: 'sips' })}`,
     noChange: 'No changes.',
   },
   painReport: {

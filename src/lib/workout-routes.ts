@@ -39,7 +39,7 @@ import { readIndex, type SessionRepo, type StoredJson } from './session-files-co
 import { run, type SessionRouteDeps, type SessionRouteResult } from './session-routes.ts';
 import { readinessFromHealth, setSuggestionsFor, type SuggestionExercise } from './set-suggestions.ts';
 import { firstForMuscleRowIds, ROW_ID_PATTERN } from './template-plan.ts';
-import { mergeWaterTaps, parseWaterFile, WATER_PATH, waterMessage, waterOnDay, waterPostSchema } from './water.ts';
+import { mergeWaterTaps, parseWaterFile, WATER_PATH, waterMessage, waterPostSchema, waterTotals } from './water.ts';
 import {
   activeRow,
   addedRowFor,
@@ -489,7 +489,7 @@ export function workoutRoute(deps: WorkoutRouteDeps, dayParam: string | null, pr
       week: weekOf(index, program, now, timeZone, locale),
       schedule: program ? scheduleOf(program, { client, timeZone, activeAt, now }) : null,
       water: {
-        file: waterFile && waterFile !== 'broken' ? waterOnDay(parseWaterFile(waterFile.content).file.taps, today, timeZone) : 0,
+        ...waterTotals(waterFile && waterFile !== 'broken' ? parseWaterFile(waterFile.content).file.taps : [], today, timeZone),
         sessions: sessionWaterOn(index, today),
       },
       active: current,
@@ -690,7 +690,7 @@ export function exercisesRoute(deps: WorkoutRouteDeps, addParam: string | null, 
   });
 }
 
-/** Antrenman dışı su: dokunuşlar `water.json`'a (kimlikle birleşir); yanıt bugünkü bardak sayısı. */
+/** Antrenman dışı su: dokunuşlar `water.json`'a (kimlikle birleşir); yanıt bugünkü bardak ve yudum. */
 export function waterRoute(deps: SessionRouteDeps, headers: Headers, origin: string, input: unknown): Promise<SessionRouteResult> {
   const locale = deps.locale ?? DEFAULT_LOCALE;
   const blocked = postGuard(headers, origin, locale);
@@ -706,11 +706,11 @@ export function waterRoute(deps: SessionRouteDeps, headers: Headers, origin: str
       const { file: current, dropped } = parseWaterFile(file?.content ?? null);
       if (dropped > 0) deps.log(`[su] ${client.id}: ${dropped} dokunuş okunamadı.`);
       const merged = mergeWaterTaps(current, parsed.output.taps);
-      if (!merged.changed) return { status: 200, body: { file: waterOnDay(current.taps, today, timeZone), unchanged: true } };
+      if (!merged.changed) return { status: 200, body: { ...waterTotals(current.taps, today, timeZone), unchanged: true } };
       try {
         await repo.write(WATER_PATH, merged.file, { sha: file?.sha, message: waterMessage(merged.added, locale) });
         deps.log(`[su] ${client.id} ${merged.added.length} dokunuş`);
-        return { status: 200, body: { file: waterOnDay(merged.file.taps, today, timeZone) } };
+        return { status: 200, body: waterTotals(merged.file.taps, today, timeZone) };
       } catch (error) {
         if (attempt === 0 && error instanceof GithubError && error.status === 409) continue;
         throw error;

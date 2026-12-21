@@ -2,10 +2,10 @@ import { circumferenceByWindow, type CircumferenceChange, type StrengthWindow } 
 import { mondayOf } from './program-plan.ts';
 import { addDays, PROGRESS_WEEKS, type SessionDigest, type WeekView } from './progress.ts';
 import type { HealthCheckIn, HealthRecord, Screening } from './schemas/health.ts';
-import type { SessionIndex, WaterTap } from './schemas/session.ts';
+import type { SessionIndex } from './schemas/session.ts';
 import { readinessScore } from './session-check.ts';
 import { normalizePoints, type Point } from './trend.ts';
-import { waterOnDay } from './water.ts';
+import { waterOnDay, type WaterAmount } from './water.ts';
 import { sessionWaterOn } from './workout-plan.ts';
 
 /**
@@ -126,11 +126,11 @@ function utcDay(iso: string): string | null {
  * o gün biten antrenmanların suyu (`sessionWaterOn`), Bugün'deki toplamla aynı kural. Saat dilimi farkı
  * bir günü geçmediği için dokunuşlar önce UTC gününe göre ayrılır; gün yalnız komşu kovalardan sayılır.
  */
-export function waterDays(input: { taps: readonly Pick<WaterTap, 'd' | 'at'>[]; index: SessionIndex; today: string; timeZone: string; days?: number }): WaterDay[] {
+export function waterDays(input: { taps: readonly WaterAmount[]; index: SessionIndex; today: string; timeZone: string; days?: number }): WaterDay[] {
   const count = input.days ?? WATER_DAYS;
   const first = addDays(input.today, -(count - 1));
   const [lowest, highest] = [addDays(first, -1), addDays(input.today, 1)];
-  const buckets = new Map<string, Pick<WaterTap, 'd' | 'at'>[]>();
+  const buckets = new Map<string, WaterAmount[]>();
   for (const tap of input.taps) {
     const day = utcDay(tap.at);
     if (!day || day < lowest || day > highest) continue;
@@ -170,7 +170,7 @@ export function buildInsights(input: {
   firstDate: string | null;
   digests: readonly Pick<SessionDigest, 'date' | 'rpe'>[];
   index: SessionIndex;
-  water: readonly Pick<WaterTap, 'd' | 'at'>[] | 'unavailable';
+  water: readonly WaterAmount[] | 'unavailable';
   health: Pick<HealthRecord, 'checkIns' | 'measurements' | 'screenings'> | null | 'unavailable';
   consent: HealthParts;
   today: string;

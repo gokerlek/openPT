@@ -713,7 +713,8 @@ export function afterFinish<
   T extends {
     today: string;
     week: WeekCount;
-    water: { file: number; sessions: number };
+    /** `file`: bugün dolan bardak, `sips`: aynı suyun yudumu (telefonda saklanan eski yanıtta yok); antrenmanların suyu `sessions`. */
+    water: { file: number; sips?: number; sessions: number };
     active: Pick<SessionDoc, 'id'> | null;
   },
 >(data: T, doc: Pick<SessionDoc, 'id' | 'date' | 'waterTaps'> & Partial<Pick<SessionDoc, 'program'>>, locale: Locale = DEFAULT_LOCALE): T {
