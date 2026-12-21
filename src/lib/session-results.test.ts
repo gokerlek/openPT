@@ -131,5 +131,5 @@ describe('hareket geçmişi → planSession', () => {
 test('unanswered effort stays unknown and cannot trigger a load increase',()=>{
  const history=[toSetResults(sessionEntry('e_aaaaaa',{sets:[workingSet('st_aaaaaaaa',1,{reps:10}),workingSet('st_bbbbbbbb',2,{reps:10}),workingSet('st_cccccccc',3,{reps:10})]}))];
  const plan=planSession({spec:barbell,rule:{scheme:'linear',targetRir:2},sets:[target,target,target],history});
- assert.equal(plan.reason,'hold');assert.equal(plan.topWeightKg,60);
+ assert.equal(plan.reason,'effort_unknown');assert.equal(plan.topWeightKg,60);
 });
