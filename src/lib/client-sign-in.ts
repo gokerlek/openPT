@@ -44,9 +44,9 @@ export function indexWithSignIn(items: ClientIndexEntry[], id: string, row: Sign
 /** Kimliğin satırı: önce bağlı hesap kimliği, yoksa e-posta. */
 export function findSignIn(secret: string, items: ClientIndexEntry[], identity: Identity): ClientIndexEntry | null {
   const subject = digest(secret, identity.provider, identity.subject);
-  const email = digest(secret, 'email', identity.email);
+  const email = identity.email && digest(secret, 'email', identity.email);
   return (
-    items.find((item) => item.signIn?.[identity.provider] === subject) ?? items.find((item) => item.signIn?.email === email) ?? null
+    items.find((item) => item.signIn?.[identity.provider] === subject) ?? (email ? items.find((item) => item.signIn?.email === email) : undefined) ?? null
   );
 }
 

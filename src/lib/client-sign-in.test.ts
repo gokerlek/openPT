@@ -316,3 +316,12 @@ describe('kaydın kapanması', () => {
     assert.deepEqual(await signInClient(w.store, items, w.identity()), UNREGISTERED);
   });
 });
+
+test('sağlayıcının güvence vermediği e-posta: ilk bağı kuramaz, önceden bağlı hesap girer', async () => {
+  const w = world();
+  const { id } = await w.registered();
+  assert.deepEqual(await w.signIn(w.identity({ email: null })), UNREGISTERED);
+  assert.equal((await w.record(id)).signIn?.google, undefined);
+  assert.equal((await w.signIn()).ok, true);
+  assert.equal((await w.signIn(w.identity({ email: null }))).ok, true);
+});

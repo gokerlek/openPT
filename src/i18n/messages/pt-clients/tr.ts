@@ -123,7 +123,7 @@ const tr = {
     signInEmail: 'Giriş e-postası',
     signInEmailPlaceholder: 'ornek@gmail.com',
     signInEmailHint:
-      'İsteğe bağlı. Danışan Apple uygulamalarına bu adresli Google ya da Apple hesabıyla, kare kod olmadan girer. Adresi değiştirmek ya da silmek onu her yerden çıkarır.',
+      'İsteğe bağlı. Danışan Apple uygulamalarına bu adresli Google ya da Apple hesabıyla, kare kod olmadan girer. Google için adres Gmail ya da Google Workspace olmalı. Adresi değiştirmek ya da silmek onu her yerden çıkarır.',
     status: 'Durum',
     statusHint: 'Arşivdeki danışan giriş yapamaz, verisi yerinde kalır. Arşivlemek oturumlarını kapatır: yeniden aktif olunca yeni kare kodla girer.',
     experience: 'Antrenman geçmişi',

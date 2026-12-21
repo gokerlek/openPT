@@ -25,6 +25,7 @@ const CLAIMS: Record<string, unknown> = {
   sub: '1234567890',
   email: 'Ayse@Example.com',
   email_verified: true,
+  hd: 'example.com',
   nonce: hashed(NONCE),
   iat: SECONDS - 5,
   exp: SECONDS + 3600,
@@ -55,6 +56,16 @@ describe('kimlik belirteci (Google, Apple)', () => {
     assert.equal((await verifier()({ provider: 'apple', idToken: await sign(apple), nonce: NONCE }))?.subject, '001.abc.002');
     assert.equal(await verifier()({ provider: 'google', idToken: await sign(apple), nonce: NONCE }), null);
     assert.equal(await verifier()({ provider: 'apple', idToken: await sign(), nonce: NONCE }), null);
+  });
+
+  test('Google: Gmail ya da Workspace dışındaki adres e-postayla eşleşmez, yalnız hesap kimliği döner', async () => {
+    const email = async (change: Record<string, unknown>) =>
+      (await verifier()({ provider: 'google', idToken: await sign(change), nonce: NONCE }))?.email;
+    assert.equal(await email({ hd: undefined }), null);
+    assert.equal(await email({ hd: '' }), null);
+    assert.equal(await email({ hd: undefined, email: 'ayse@gmail.com.evil.example' }), null);
+    assert.equal(await email({ hd: undefined, email: 'Ayse@Gmail.com' }), 'ayse@gmail.com');
+    assert.equal(await email({}), 'ayse@example.com');
   });
 
   const bad: [string, Record<string, unknown>][] = [

@@ -111,7 +111,7 @@ const en: Shape<typeof tr> = {
     signInEmail: 'Sign-in email',
     signInEmailPlaceholder: 'name@gmail.com',
     signInEmailHint:
-      'Optional. The client signs in to the Apple apps with the Google or Apple account that has this address, no QR code needed. Changing or removing it signs them out everywhere.',
+      'Optional. The client signs in to the Apple apps with the Google or Apple account that has this address, no QR code needed. For Google it must be a Gmail or Google Workspace address. Changing or removing it signs them out everywhere.',
     status: 'Status',
     statusHint: "An archived client can't sign in; their data stays in place. Archiving signs them out: when reactivated, they sign in with a new QR code.",
     experience: 'Training history',

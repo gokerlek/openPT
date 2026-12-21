@@ -35,7 +35,8 @@ export const ID_TOKEN_MAX_LENGTH = 8192;
 export type Identity = {
   provider: Provider;
   subject: string;
-  email: string;
+  /** Yalnız sağlayıcı adresin bugün de bu hesapta olduğuna güvence veriyorsa; yoksa null (`emailVouched`). */
+  email: string | null;
   digest: string;
   issuedAt: string;
   expiresAt: string;
@@ -49,6 +50,8 @@ const claimsSchema = v.object({
   email: v.string(),
   // Apple metin olarak da gönderebilir.
   email_verified: v.union([v.literal(true), v.literal('true')]),
+  /** Google Workspace alan adı. */
+  hd: v.optional(v.string()),
   iat: v.number(),
   exp: v.number(),
 });
@@ -65,6 +68,14 @@ const INVALID = [
   errors.JWKSNoMatchingKey,
   errors.JWKSMultipleMatchingKeys,
 ];
+
+/**
+ * Google yalnız Gmail ve Workspace (`hd`) adreslerinde yetkilidir; başka bir adres hesap açılırken doğrulanmış, sonra
+ * el değiştirmiş olabilir. Öyle bir hesap e-postayla eşleşmez, yalnız önceden bağlıysa girer.
+ */
+function emailVouched(provider: Provider, email: string, hd: string | undefined): boolean {
+  return provider !== 'google' || email.endsWith('@gmail.com') || Boolean(hd);
+}
 
 export type VerifyIdToken = (input: { provider: Provider; idToken: string; nonce: string }) => Promise<Identity | null>;
 
@@ -96,7 +107,7 @@ export function idTokenVerifier(deps: { audiences: Audiences; keys: Record<Provi
     return {
       provider,
       subject: claims.output.sub,
-      email,
+      email: emailVouched(provider, email, claims.output.hd) ? email : null,
       digest: createHash('sha256').update(`${provider}:${nonce}`).digest('base64url'),
       issuedAt: new Date(claims.output.iat * 1000).toISOString(),
       expiresAt: new Date(claims.output.exp * 1000).toISOString(),
