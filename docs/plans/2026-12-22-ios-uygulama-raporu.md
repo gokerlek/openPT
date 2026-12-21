@@ -1,5 +1,7 @@
 # Danışan tarafını iPhone uygulamasına çevirmek
 
+> Yerini [Apple uygulamaları iş planı](2026-12-22-apple-uygulamalari-is-plani.md) aldı: koç tarafı da uygulama oluyor.
+
 22 Aralık 2026. Kullanım: PT'nin kendi danışanları, ticari değil.
 
 ## Karar önerisi
