@@ -7,6 +7,9 @@ updates:
     # Yeni sürüm bir hafta beklenir: bozuk ya da ele geçirilmiş paket bu sürede ortaya çıkar. Güvenlik güncellemesi beklemez.
     cooldown:
       default-days: 7
+    # Kamera paketinin sürümü dosya yollarına sabittir (scripts/prepare-pose-assets.mjs); elle yükseltilir.
+    ignore:
+      - dependency-name: '@mediapipe/tasks-vision'
     groups:
       kucuk:
         update-types: [minor, patch]
